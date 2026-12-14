@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
   Upload,
@@ -36,6 +36,13 @@ export const LiveCodeAnalyzerModal: React.FC = () => {
   const [resultTab, setResultTab] = useState<ResultTab>('extracted');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const parsed = useMemo(() => parseMiniProgramSource(code), [code]);
 
@@ -63,9 +70,13 @@ export const LiveCodeAnalyzerModal: React.FC = () => {
   };
 
   const handleCopy = (key: string, text: string) => {
-    navigator.clipboard?.writeText(text);
+    void navigator.clipboard?.writeText(text);
     setCopiedKey(key);
-    setTimeout(() => setCopiedKey(null), 1500);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopiedKey(null);
+    }, 1500);
   };
 
   const handleDownloadOpenApi = () => {
@@ -110,6 +121,7 @@ export const LiveCodeAnalyzerModal: React.FC = () => {
 
           <button
             type="button"
+            aria-label="关闭现场真解析弹窗"
             onClick={() => setLiveAnalyzerOpen(false)}
             className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
             title="关闭"

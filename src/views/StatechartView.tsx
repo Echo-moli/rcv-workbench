@@ -5,6 +5,12 @@ import type { StatechartNode, StatechartTransition } from '../types/rcv';
 import { Step2ModeBar } from '../components/Layout/Step2ModeBar';
 import { StatechartCanvas } from '../components/Statechart/StatechartCanvas';
 import { StateDetailCard } from '../components/Statechart/StateDetailCard';
+import {
+  StateSimulatorPanel,
+  type SimContextSnapshot,
+  type SimTraceEntry,
+} from '../components/Statechart/StateSimulatorPanel';
+import { createInitialSimContext, simulateTransition } from '../utils/stateMachineEngine';
 
 const PLAIN_ACTION_LABEL: Record<string, string> = {
   APP_READY: '启动加载景区',
@@ -24,7 +30,8 @@ const PLAIN_ACTION_LABEL: Record<string, string> = {
 };
 
 export const StatechartView: React.FC = () => {
-  const { dataset, selectedState, selectState, jumpToViewWithEntity, themeMode } = useWorkbench();
+  const { dataset, selectedState, selectState, jumpToViewWithEntity, themeMode, simpleMode } =
+    useWorkbench();
   const isLight = themeMode === 'light';
 
   const initialNodeId = useMemo(
@@ -37,11 +44,17 @@ export const StatechartView: React.FC = () => {
 
   const [simStateId, setSimStateId] = useState<string>(initialNodeId);
   const [lastTransitionId, setLastTransitionId] = useState<string | null>(null);
+  const [simContext, setSimContext] = useState<SimContextSnapshot>(() => createInitialSimContext());
+  const [changedKeys, setChangedKeys] = useState<string[]>([]);
+  const [traceLog, setTraceLog] = useState<SimTraceEntry[]>([]);
   const [zoom, setZoom] = useState<number>(1);
 
   useEffect(() => {
     setSimStateId(initialNodeId);
     setLastTransitionId(null);
+    setSimContext(createInitialSimContext());
+    setChangedKeys([]);
+    setTraceLog([]);
   }, [initialNodeId, dataset.metadata.projectName]);
 
   const nodesById = useMemo(() => {
@@ -65,16 +78,29 @@ export const StatechartView: React.FC = () => {
 
   const handleFireTransition = useCallback(
     (tr: StatechartTransition) => {
-      setSimStateId(tr.to);
+      const stepRes = simulateTransition({
+        currentStateId: simStateId,
+        transition: tr,
+        context: simContext,
+        nodesById,
+        stepNumber: traceLog.length + 1,
+      });
+      setSimStateId(stepRes.nextStateId);
       setLastTransitionId(tr.id);
-      selectState(tr.to);
+      setSimContext(stepRes.nextContext);
+      setChangedKeys(stepRes.changedKeys);
+      setTraceLog((prev) => [...prev, stepRes.traceEntry]);
+      selectState(stepRes.nextStateId);
     },
-    [selectState]
+    [simStateId, simContext, nodesById, traceLog.length, selectState]
   );
 
   const handleReset = useCallback(() => {
     setSimStateId(initialNodeId);
     setLastTransitionId(null);
+    setSimContext(createInitialSimContext());
+    setChangedKeys([]);
+    setTraceLog([]);
     selectState(initialNodeId);
   }, [initialNodeId, selectState]);
 
@@ -152,32 +178,46 @@ export const StatechartView: React.FC = () => {
       {/* Single Top Bar */}
       <Step2ModeBar />
 
-      {/* Clean 2-Column 100vh Layout */}
-      <div className="flex h-[calc(100vh-145px)] min-h-[540px] flex-col gap-5 lg:flex-row">
-        <div className="min-w-0 flex-1 h-full">
-          <StatechartCanvas
-            nodes={dataset.stateNodes}
-            transitions={dataset.stateTransitions}
-            selectedStateId={inspectedState?.id ?? null}
-            simStateId={simStateId}
-            lastTransitionId={lastTransitionId}
-            zoom={zoom}
-            onZoomChange={setZoom}
-            onSelectNode={(stateId) => selectState(stateId)}
-            onFireTransition={handleFireTransition}
-            floatingBar={floatingSimulatorBar}
-          />
+      {/* Clean 2-Column Stage + Interactive State Simulator Panel */}
+      <div className="flex flex-col gap-4">
+        <div className="flex h-[520px] flex-col gap-5 lg:flex-row">
+          <div className="min-w-0 flex-1 h-full">
+            <StatechartCanvas
+              nodes={dataset.stateNodes}
+              transitions={dataset.stateTransitions}
+              selectedStateId={inspectedState?.id ?? null}
+              simStateId={simStateId}
+              lastTransitionId={lastTransitionId}
+              zoom={zoom}
+              onZoomChange={setZoom}
+              onSelectNode={(stateId) => selectState(stateId)}
+              onFireTransition={handleFireTransition}
+              floatingBar={floatingSimulatorBar}
+            />
+          </div>
+
+          <div className="h-full lg:w-80 lg:shrink-0">
+            <StateDetailCard
+              stateNode={inspectedState}
+              module={inspectedModule}
+              apis={inspectedApis}
+              uiElements={inspectedUiElements}
+              onJump={jumpToViewWithEntity}
+            />
+          </div>
         </div>
 
-        <div className="h-full lg:w-80 lg:shrink-0">
-          <StateDetailCard
-            stateNode={inspectedState}
-            module={inspectedModule}
-            apis={inspectedApis}
-            uiElements={inspectedUiElements}
-            onJump={jumpToViewWithEntity}
-          />
-        </div>
+        <StateSimulatorPanel
+          currentState={currentSimState}
+          outgoingTransitions={outgoingTransitions}
+          nodesById={nodesById}
+          contextSnapshot={simContext}
+          changedKeys={changedKeys}
+          traceLog={traceLog}
+          simpleMode={simpleMode}
+          onFireTransition={handleFireTransition}
+          onReset={handleReset}
+        />
       </div>
     </div>
   );

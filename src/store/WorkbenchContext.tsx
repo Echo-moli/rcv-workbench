@@ -98,6 +98,10 @@ export interface WorkbenchContextValue {
   liveAnalyzerOpen: boolean;
   setLiveAnalyzerOpen: (open: boolean) => void;
 
+  /** Custom three-source JSON import modal state */
+  jsonImportOpen: boolean;
+  setJsonImportOpen: (open: boolean) => void;
+
   /** Step 0 Multi-Framework Visual Frontend Parser State */
   analysisResult: FrontendAnalysisResult | null;
   setAnalysisResult: (result: FrontendAnalysisResult | null) => void;
@@ -176,6 +180,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [themeMode, setThemeMode] = useState<ThemeMode>('light');
   const [systemResurrected, setSystemResurrected] = useState<boolean>(false);
   const [liveAnalyzerOpen, setLiveAnalyzerOpen] = useState<boolean>(false);
+  const [jsonImportOpen, setJsonImportOpen] = useState<boolean>(false);
   const [analysisResult, setAnalysisResult] = useState<FrontendAnalysisResult | null>(null);
   const [isCustomProject, setIsCustomProject] = useState<boolean>(false);
   const [hasSelectedProject, setHasSelectedProject] = useState<boolean>(false);
@@ -274,54 +279,103 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const selectModule = useCallback(
     (moduleId: string | null) => {
-      setSelectedModuleId(moduleId);
-      if (!moduleId) return;
+      if (!moduleId) {
+        setSelectedModuleId(null);
+        return;
+      }
       const mod = dataset.modules.find((m) => m.id === moduleId);
-      if (!mod) return;
-      if (mod.apiIds.length > 0) setSelectedApiId(mod.apiIds[0]);
-      if (mod.stateIds.length > 0) setSelectedStateId(mod.stateIds[0]);
-      if (mod.uiElementIds.length > 0) setSelectedUiId(mod.uiElementIds[0]);
+      if (!mod) {
+        setSelectedModuleId(null);
+        setSelectedApiId(null);
+        setSelectedStateId(null);
+        setSelectedUiId(null);
+        return;
+      }
+      setSelectedModuleId(mod.id);
+      const validApiId = mod.apiIds.find((id) => dataset.apiEndpoints.some((a) => a.id === id)) ?? null;
+      const validStateId = mod.stateIds.find((id) => dataset.stateNodes.some((s) => s.id === id)) ?? null;
+      const validUiId = mod.uiElementIds.find((id) => allUiElements.some((u) => u.id === id)) ?? null;
+      setSelectedApiId(validApiId);
+      setSelectedStateId(validStateId);
+      setSelectedUiId(validUiId);
     },
-    [dataset.modules]
+    [dataset.modules, dataset.apiEndpoints, dataset.stateNodes, allUiElements]
   );
 
   const selectApi = useCallback(
     (apiId: string | null) => {
-      setSelectedApiId(apiId);
-      if (!apiId) return;
+      if (!apiId) {
+        setSelectedApiId(null);
+        return;
+      }
       const api = dataset.apiEndpoints.find((a) => a.id === apiId);
-      if (!api) return;
-      if (api.moduleIds.length > 0) setSelectedModuleId(api.moduleIds[0]);
-      if (api.stateIds.length > 0) setSelectedStateId(api.stateIds[0]);
-      if (api.uiElementIds.length > 0) setSelectedUiId(api.uiElementIds[0]);
+      if (!api) {
+        setSelectedApiId(null);
+        setSelectedModuleId(null);
+        setSelectedStateId(null);
+        setSelectedUiId(null);
+        return;
+      }
+      setSelectedApiId(api.id);
+      const validModId = api.moduleIds.find((id) => dataset.modules.some((m) => m.id === id)) ?? null;
+      const validStateId = api.stateIds.find((id) => dataset.stateNodes.some((s) => s.id === id)) ?? null;
+      const validUiId = api.uiElementIds.find((id) => allUiElements.some((u) => u.id === id)) ?? null;
+      setSelectedModuleId(validModId);
+      setSelectedStateId(validStateId);
+      setSelectedUiId(validUiId);
     },
-    [dataset.apiEndpoints]
+    [dataset.apiEndpoints, dataset.modules, dataset.stateNodes, allUiElements]
   );
 
   const selectState = useCallback(
     (stateId: string | null) => {
-      setSelectedStateId(stateId);
-      if (!stateId) return;
+      if (!stateId) {
+        setSelectedStateId(null);
+        return;
+      }
       const st = dataset.stateNodes.find((s) => s.id === stateId);
-      if (!st) return;
-      setSelectedModuleId(st.moduleId);
-      if (st.apiIds.length > 0) setSelectedApiId(st.apiIds[0]);
-      if (st.uiElementIds.length > 0) setSelectedUiId(st.uiElementIds[0]);
+      if (!st) {
+        setSelectedStateId(null);
+        setSelectedModuleId(null);
+        setSelectedApiId(null);
+        setSelectedUiId(null);
+        return;
+      }
+      setSelectedStateId(st.id);
+      const validModId = dataset.modules.some((m) => m.id === st.moduleId) ? st.moduleId : null;
+      const validApiId = st.apiIds.find((id) => dataset.apiEndpoints.some((a) => a.id === id)) ?? null;
+      const validUiId = st.uiElementIds.find((id) => allUiElements.some((u) => u.id === id)) ?? null;
+      setSelectedModuleId(validModId);
+      setSelectedApiId(validApiId);
+      setSelectedUiId(validUiId);
     },
-    [dataset.stateNodes]
+    [dataset.stateNodes, dataset.modules, dataset.apiEndpoints, allUiElements]
   );
 
   const selectUi = useCallback(
     (uiId: string | null) => {
-      setSelectedUiId(uiId);
-      if (!uiId) return;
+      if (!uiId) {
+        setSelectedUiId(null);
+        return;
+      }
       const ui = allUiElements.find((u) => u.id === uiId);
-      if (!ui) return;
-      setSelectedModuleId(ui.moduleId);
-      setSelectedStateId(ui.stateId);
-      if (ui.apiId) setSelectedApiId(ui.apiId);
+      if (!ui) {
+        setSelectedUiId(null);
+        setSelectedModuleId(null);
+        setSelectedStateId(null);
+        setSelectedApiId(null);
+        return;
+      }
+      setSelectedUiId(ui.id);
+      const validModId = dataset.modules.some((m) => m.id === ui.moduleId) ? ui.moduleId : null;
+      const validStateId = dataset.stateNodes.some((s) => s.id === ui.stateId) ? ui.stateId : null;
+      const validApiId =
+        ui.apiId && dataset.apiEndpoints.some((a) => a.id === ui.apiId) ? ui.apiId : null;
+      setSelectedModuleId(validModId);
+      setSelectedStateId(validStateId);
+      setSelectedApiId(validApiId);
     },
-    [allUiElements]
+    [allUiElements, dataset.modules, dataset.stateNodes, dataset.apiEndpoints]
   );
 
   const clearSelection = useCallback(() => {
@@ -379,9 +433,13 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [dataset.e2ePaths, activatedPathIds]);
 
   const importCustomJson = useCallback((rawJson: string): { ok: boolean; error?: string } => {
+    const MAX_JSON_BYTES = 5 * 1024 * 1024;
+    if (rawJson.length > MAX_JSON_BYTES) {
+      return { ok: false, error: 'JSON 文件超过 5MB 上限，请精简后再导入。' };
+    }
     try {
       const parsed = JSON.parse(rawJson) as Partial<RcvDataset>;
-      if (!parsed || typeof parsed !== 'object') {
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         return { ok: false, error: 'JSON 根节点必须为对象。' };
       }
       if (!Array.isArray(parsed.modules) || parsed.modules.length === 0) {
@@ -390,10 +448,85 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (!Array.isArray(parsed.apiEndpoints)) {
         return { ok: false, error: '缺少 apiEndpoints 数组。' };
       }
+      const hasInvalidModule = parsed.modules.some(
+        (m) => !m || typeof m !== 'object' || typeof m.id !== 'string' || !m.id.trim()
+      );
+      if (hasInvalidModule) {
+        return { ok: false, error: 'modules 数组中存在缺少有效 id 字段的条目。' };
+      }
+      const hasInvalidApi = parsed.apiEndpoints.some(
+        (a) => !a || typeof a !== 'object' || typeof a.id !== 'string' || !a.id.trim()
+      );
+      if (hasInvalidApi) {
+        return { ok: false, error: 'apiEndpoints 数组中存在缺少有效 id 字段的条目。' };
+      }
+
+      // Build referentially consistent entity sets (never shallow-merge stale sandbox entities)
+      const moduleIdSet = new Set(parsed.modules.map((m) => m.id));
+      const apiIdSet = new Set(parsed.apiEndpoints.map((a) => a.id));
+      const rawStates = Array.isArray(parsed.stateNodes) ? parsed.stateNodes : [];
+      const stateIdSet = new Set(rawStates.map((s) => s.id));
+      const rawPages = Array.isArray(parsed.miniProgramPages) ? parsed.miniProgramPages : [];
+      const uiIdSet = new Set(rawPages.flatMap((p) => (Array.isArray(p.elements) ? p.elements.map((e) => e.id) : [])));
+
+      const sanitizedModules = parsed.modules.map((m) => ({
+        ...m,
+        storageKeys: Array.isArray(m.storageKeys) ? m.storageKeys : [],
+        dependencies: Array.isArray(m.dependencies) ? m.dependencies.filter((id) => moduleIdSet.has(id)) : [],
+        apiIds: Array.isArray(m.apiIds) ? m.apiIds.filter((id) => apiIdSet.has(id)) : [],
+        stateIds: Array.isArray(m.stateIds) ? m.stateIds.filter((id) => stateIdSet.has(id)) : [],
+        uiElementIds: Array.isArray(m.uiElementIds) ? m.uiElementIds.filter((id) => uiIdSet.has(id)) : [],
+      }));
+
+      const sanitizedApis = parsed.apiEndpoints.map((a) => ({
+        ...a,
+        moduleIds: Array.isArray(a.moduleIds) ? a.moduleIds.filter((id) => moduleIdSet.has(id)) : [],
+        stateIds: Array.isArray(a.stateIds) ? a.stateIds.filter((id) => stateIdSet.has(id)) : [],
+        uiElementIds: Array.isArray(a.uiElementIds) ? a.uiElementIds.filter((id) => uiIdSet.has(id)) : [],
+      }));
+
+      const sanitizedStates = rawStates.map((s) => ({
+        ...s,
+        moduleId: moduleIdSet.has(s.moduleId) ? s.moduleId : '',
+        apiIds: Array.isArray(s.apiIds) ? s.apiIds.filter((id) => apiIdSet.has(id)) : [],
+        uiElementIds: Array.isArray(s.uiElementIds) ? s.uiElementIds.filter((id) => uiIdSet.has(id)) : [],
+      }));
+
+      const sanitizedTransitions = (Array.isArray(parsed.stateTransitions) ? parsed.stateTransitions : []).filter(
+        (tr) => stateIdSet.has(tr.from) && stateIdSet.has(tr.to)
+      );
+
+      const sanitizedPages = rawPages.map((p) => ({
+        ...p,
+        moduleId: moduleIdSet.has(p.moduleId) ? p.moduleId : '',
+        elements: (Array.isArray(p.elements) ? p.elements : []).map((el) => ({
+          ...el,
+          moduleId: moduleIdSet.has(el.moduleId) ? el.moduleId : '',
+          stateId: stateIdSet.has(el.stateId) ? el.stateId : '',
+          apiId: el.apiId && apiIdSet.has(el.apiId) ? el.apiId : undefined,
+        })),
+      }));
+
+      const sanitizedE2ePaths = (Array.isArray(parsed.e2ePaths) ? parsed.e2ePaths : []).map((p) => ({
+        ...p,
+        moduleIds: Array.isArray(p.moduleIds) ? p.moduleIds.filter((id) => moduleIdSet.has(id)) : [],
+        apiIds: Array.isArray(p.apiIds) ? p.apiIds.filter((id) => apiIdSet.has(id)) : [],
+        stateIds: Array.isArray(p.stateIds) ? p.stateIds.filter((id) => stateIdSet.has(id)) : [],
+        frames: Array.isArray(p.frames) ? p.frames : [],
+      }));
+
+      const verifiedApis = sanitizedApis.filter((a) => a.contractVerified).length;
+      const avgLatency =
+        sanitizedApis.length > 0
+          ? Number(
+              (
+                sanitizedApis.reduce((sum, a) => sum + (Number.isFinite(a.mockLatencyMs) ? a.mockLatencyMs : 30), 0) /
+                sanitizedApis.length
+              ).toFixed(1)
+            )
+          : 0;
 
       const merged: RcvDataset = {
-        ...TOUR_GUIDE_DATASET,
-        ...parsed,
         metadata: {
           ...TOUR_GUIDE_DATASET.metadata,
           ...(parsed.metadata ?? {}),
@@ -402,9 +535,42 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             parsed.metadata?.sandboxBannerText ??
             '已导入自定义三源分析 JSON 数据（支持一键恢复演示沙箱）',
         },
+        modules: sanitizedModules,
+        threeSourceDiffs: Array.isArray(parsed.threeSourceDiffs) ? parsed.threeSourceDiffs : [],
+        reconstructabilityMatrix: Array.isArray(parsed.reconstructabilityMatrix)
+          ? parsed.reconstructabilityMatrix
+          : [],
+        miniProgramPages: sanitizedPages,
+        stateNodes: sanitizedStates,
+        stateTransitions: sanitizedTransitions,
+        apiEndpoints: sanitizedApis,
+        aiLoopTasks: Array.isArray(parsed.aiLoopTasks) ? parsed.aiLoopTasks : [],
+        architectureComparison: Array.isArray(parsed.architectureComparison)
+          ? parsed.architectureComparison
+          : TOUR_GUIDE_DATASET.architectureComparison,
+        seedDataPipeline: Array.isArray(parsed.seedDataPipeline) ? parsed.seedDataPipeline : [],
+        e2ePaths: sanitizedE2ePaths,
+        drDrillSteps: Array.isArray(parsed.drDrillSteps) ? parsed.drDrillSteps : [],
+        experiments: Array.isArray(parsed.experiments)
+          ? parsed.experiments
+          : TOUR_GUIDE_DATASET.experiments,
+        vPhaseMetrics: parsed.vPhaseMetrics ?? {
+          contractCoveragePct:
+            sanitizedApis.length > 0 ? Math.round((verifiedApis / sanitizedApis.length) * 1000) / 10 : 0,
+          pageAvailabilityPct: sanitizedPages.length > 0 ? 100 : 0,
+          e2ePassCount: sanitizedE2ePaths.filter((p) => p.status === 'passed').length,
+          e2eTotalCount: sanitizedE2ePaths.length,
+          avgMockLatencyMs: avgLatency,
+          drDrillRtoSec: 0,
+          seedDataIntegrityPct: 0,
+        },
       };
 
       setDataset(merged);
+      setAnalysisResult(null);
+      setIsCustomProject(true);
+      setHasSelectedProject(true);
+      setActivatedPathIds(sanitizedE2ePaths.slice(0, 3).map((p) => p.id));
       setSelectedModuleId(null);
       setSelectedApiId(null);
       setSelectedStateId(null);
@@ -478,6 +644,8 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setSystemResurrected,
     liveAnalyzerOpen,
     setLiveAnalyzerOpen,
+    jsonImportOpen,
+    setJsonImportOpen,
     analysisResult,
     setAnalysisResult,
     runVisualAnalysis,

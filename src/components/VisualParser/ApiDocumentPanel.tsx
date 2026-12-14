@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, FileJson, Lock, Unlock } from 'lucide-react';
 import {
   exportApiDocMarkdown,
@@ -29,6 +29,13 @@ export const ApiDocumentPanel: React.FC<ApiDocumentPanelProps> = ({ result, them
 
   const [selectedId, setSelectedId] = useState<string | null>(apiDoc.endpoints[0]?.id ?? null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   // Explicit theme-mode tokens (never rely on OS media-query dark:*)
   const inkPrimary = isLight ? 'text-slate-900' : 'text-slate-100';
@@ -60,7 +67,11 @@ export const ApiDocumentPanel: React.FC<ApiDocumentPanelProps> = ({ result, them
   const copyJson = (key: string, text: string) => {
     void navigator.clipboard?.writeText(text);
     setCopiedKey(key);
-    setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1400);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopiedKey((prev) => (prev === key ? null : prev));
+    }, 1400);
   };
 
   const methodTextColor = (method: ApiDocEndpoint['method']) => {

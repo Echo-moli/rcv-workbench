@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, ChevronDown, ChevronUp, Download, Play } from 'lucide-react';
 import { useWorkbench } from '../../store/WorkbenchContext';
 import { exportApiDocMarkdown } from '../../utils/multiFrontendAnalyzer';
@@ -33,6 +33,13 @@ export const OpenApiMockTab: React.FC = () => {
   const [isSending, setIsSending] = useState(false);
   const [lastRun, setLastRun] = useState<MockRunResult | null>(null);
   const [showAdapter, setShowAdapter] = useState(false);
+  const sendTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (sendTimerRef.current !== null) window.clearTimeout(sendTimerRef.current);
+    };
+  }, []);
 
   const isWebPlatform = Boolean(
     dataset.metadata.targetPlatform && dataset.metadata.targetPlatform !== 'wechat-miniprogram'
@@ -64,7 +71,9 @@ export const OpenApiMockTab: React.FC = () => {
     const latencyMs = Math.max(14, activeApi.mockLatencyMs + jitter);
     const status = activeApi.id === 'api-audio-stream' ? 206 : 200;
 
-    window.setTimeout(() => {
+    if (sendTimerRef.current !== null) window.clearTimeout(sendTimerRef.current);
+    sendTimerRef.current = window.setTimeout(() => {
+      sendTimerRef.current = null;
       setLastRun({
         apiId: activeApi.id,
         status,

@@ -2252,9 +2252,9 @@ export function playPoiAudio(poiId, streamUrl) {
   vPhaseMetrics: {
     contractCoveragePct: 96.4,
     pageAvailabilityPct: 98.5,
-    e2ePassCount: 8,
+    e2ePassCount: 7,
     e2eTotalCount: 8,
-    avgMockLatencyMs: 52,
+    avgMockLatencyMs: 52.7,
     drDrillRtoSec: 1.8,
     seedDataIntegrityPct: 94.8,
   },

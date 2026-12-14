@@ -223,15 +223,22 @@ export function getCanonicalPageGroupKey(path: string): {
   };
 }
 
+function getOwnString(record: Record<string, string>, key: string): string | undefined {
+  if (!record || !Object.prototype.hasOwnProperty.call(record, key)) return undefined;
+  const val = record[key];
+  return typeof val === 'string' ? val : undefined;
+}
+
 /** Detect repeated app brand titles (app.json title OR any title shared by >= 3 distinct pages) */
 export function detectRepeatedBrandTitles(pageTitles: Record<string, string>): Set<string> {
   const brandTitles = new Set<string>();
-  if (pageTitles['app']) {
-    brandTitles.add(pageTitles['app'].trim());
+  const appTitle = getOwnString(pageTitles, 'app');
+  if (appTitle && appTitle.trim()) {
+    brandTitles.add(appTitle.trim());
   }
   const counts = new Map<string, number>();
   for (const [k, v] of Object.entries(pageTitles)) {
-    if (k === 'app') continue;
+    if (k === 'app' || typeof v !== 'string') continue;
     const trimmed = v.trim();
     if (!trimmed) continue;
     counts.set(trimmed, (counts.get(trimmed) ?? 0) + 1);
@@ -461,13 +468,24 @@ const UI_LABEL_STOPWORDS = new Set([
   '重置',
 ]);
 
+/** Merge two adjacent Chinese terms cleanly when suffix of `a` overlaps prefix of `b` (e.g. 语音播放 + 播放器 -> 语音播放器) */
+function mergeOverlappingTerms(a: string, b: string): string {
+  const maxOverlap = Math.min(a.length, b.length);
+  for (let len = maxOverlap; len >= 1; len--) {
+    if (a.endsWith(b.slice(0, len))) {
+      return a + b.slice(len);
+    }
+  }
+  return a + b;
+}
+
 /** Translate compound camelCase / kebab-case / snake_case / slash slug into natural Chinese */
 export function translateSlugToChinese(slug: string): string | null {
   const clean = slug.replace(/^\/+|\/+$/g, '');
   if (!clean) return null;
 
-  // Direct full match first
-  const direct = DOMAIN_SLUG_DICT[clean.toLowerCase()];
+  // Direct full match first (prototype-safe lookup)
+  const direct = getOwnString(DOMAIN_SLUG_DICT, clean.toLowerCase());
   if (direct) return direct;
 
   // Split by '/', '-', '_', and camelCase boundaries
@@ -481,7 +499,7 @@ export function translateSlugToChinese(slug: string): string | null {
 
   const translated: string[] = [];
   for (const tok of rawTokens) {
-    const mapped = DOMAIN_SLUG_DICT[tok];
+    const mapped = getOwnString(DOMAIN_SLUG_DICT, tok);
     if (!mapped) continue;
     const prev = translated[translated.length - 1];
     if (prev) {
@@ -497,7 +515,7 @@ export function translateSlugToChinese(slug: string): string | null {
   }
 
   if (translated.length === 0) return null;
-  return translated.slice(0, 2).join('');
+  return translated.slice(0, 2).reduce((acc, cur) => mergeOverlappingTerms(acc, cur));
 }
 
 /** Extract top-of-file Chinese block or line comment within lines 1-12 */
@@ -559,9 +577,9 @@ export function inferReadableModuleName(params: {
   // Level 1: Unique page navigationBarTitleText or tabBar text (strictly excluding repeated brand titles!)
   const routeKey = route.replace(/^\/+/, '');
   const candidateTitles = [
-    pageTitles[routeKey],
-    pageTitles[`${routeKey}/index`],
-    ...files.map((f) => pageTitles[f.path.replace(/\.[^.]+$/, '')]),
+    getOwnString(pageTitles, routeKey),
+    getOwnString(pageTitles, `${routeKey}/index`),
+    ...files.map((f) => getOwnString(pageTitles, f.path.replace(/\.[^.]+$/, ''))),
   ].filter((t): t is string => Boolean(t && t.trim() && !brandTitles.has(t.trim())));
 
   if (candidateTitles.length > 0) {
@@ -594,24 +612,21 @@ export function inferReadableModuleName(params: {
   return `${cleanSlug} 页面`;
 }
 
-/** Guarantee strict uniqueness across all module names */
+/** Guarantee strict uniqueness across all module names while keeping the first occurrence clean */
 export function ensureUniqueModuleNames<
   T extends { name: string; route: string; slug?: string; subApp?: string }
 >(modules: T[]): void {
-  const nameCounts = new Map<string, number>();
-  modules.forEach((m) => nameCounts.set(m.name, (nameCounts.get(m.name) ?? 0) + 1));
-
   const seenFinal = new Set<string>();
   for (const m of modules) {
-    if ((nameCounts.get(m.name) ?? 0) <= 1 && !seenFinal.has(m.name)) {
+    if (!seenFinal.has(m.name)) {
       seenFinal.add(m.name);
       continue;
     }
-    // Disambiguate using subApp or concise slug/route tail
+    // Disambiguate subsequent duplicates using subApp or concise slug/route tail
     const suffix =
       m.subApp && !seenFinal.has(`${m.name} (${m.subApp})`)
         ? m.subApp
-        : m.slug || m.route.split('/').filter(Boolean).slice(-2).join('/');
+        : m.slug || m.route.split('/').filter(Boolean).slice(-2).join('/') || 'alt';
     let candidate = `${m.name} (${suffix})`;
     let counter = 2;
     while (seenFinal.has(candidate)) {

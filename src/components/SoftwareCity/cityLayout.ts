@@ -117,6 +117,11 @@ export const DISTRICT_CONFIGS: DistrictConfig[] = [
   },
 ];
 
+function safeFiniteNumber(value: unknown, fallback: number, min = 0): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(min, value);
+}
+
 export function getModuleColor(mod: MiniProgramModule, mode: CityColorMode): { hex: string; int: number } {
   if (mode === 'category') {
     const c = CATEGORY_COLORS[mod.category] ?? CATEGORY_COLORS.pages;
@@ -127,9 +132,10 @@ export function getModuleColor(mod: MiniProgramModule, mode: CityColorMode): { h
     return { hex: g.hex, int: g.int };
   }
   // confidence mode
-  if (mod.confidence >= 0.9) return { hex: '#10B981', int: 0x10b981 };
-  if (mod.confidence >= 0.78) return { hex: '#06B6D4', int: 0x06b6d4 };
-  if (mod.confidence >= 0.6) return { hex: '#F59E0B', int: 0xf59e0b };
+  const conf = safeFiniteNumber(mod.confidence, 0, 0);
+  if (conf >= 0.9) return { hex: '#10B981', int: 0x10b981 };
+  if (conf >= 0.78) return { hex: '#06B6D4', int: 0x06b6d4 };
+  if (conf >= 0.6) return { hex: '#F59E0B', int: 0xf59e0b };
   return { hex: '#F43F5E', int: 0xf43f5e };
 }
 
@@ -167,7 +173,9 @@ export function computeCityLayout(
   const buildings: BuildingLayout[] = [];
 
   activeDistricts.forEach((district) => {
-    const list = [...(byCategory.get(district.category) ?? [])].sort((a, b) => b.loc - a.loc);
+    const list = [...(byCategory.get(district.category) ?? [])].sort(
+      (a, b) => safeFiniteNumber(b.loc, 0) - safeFiniteNumber(a.loc, 0)
+    );
     const count = list.length;
     const cols = Math.max(1, Math.ceil(Math.sqrt(count * (district.width / district.depth))));
     const rows = Math.max(1, Math.ceil(count / cols));
@@ -188,16 +196,20 @@ export function computeCityLayout(
       const x = district.centerX - usableW / 2 + rowOffset + (col + 0.5) * cellW;
       const z = district.centerZ - usableD / 2 + (row + 0.5) * cellD;
 
-      // Base footprint reflects state & data complexity, clamped nicely within cell
-      const dataComplexity = mod.complexity + mod.storageKeys.length * 2.5 + mod.stateIds.length * 1.5;
+      // Base footprint reflects state & data complexity, guarded against NaN / Infinity
+      const safeComplexity = safeFiniteNumber(mod.complexity, 1, 0);
+      const safeLoc = safeFiniteNumber(mod.loc, 0, 0);
+      const storageCount = Array.isArray(mod.storageKeys) ? mod.storageKeys.length : 0;
+      const stateCount = Array.isArray(mod.stateIds) ? mod.stateIds.length : 0;
+      const dataComplexity = safeComplexity + storageCount * 2.5 + stateCount * 1.5;
       const normFootprint = Math.min(1, Math.max(0.28, dataComplexity / 36));
       const maxFootprint = Math.min(cellW * 0.72, cellD * 0.72, 1.55);
       const minFootprint = Math.min(maxFootprint * 0.62, 0.78);
       const baseSize = minFootprint + (maxFootprint - minFootprint) * normFootprint;
 
-      // Box-plot tiered height + subtle LOC micro-modulation (±0.15)
+      // Box-plot tiered height + subtle LOC micro-modulation (±0.22)
       const baseTierH = BOX_PLOT_TIER_HEIGHTS[mod.heightTier] ?? 1.8;
-      const locMicro = Math.min(0.22, (mod.loc / 500) * 0.22);
+      const locMicro = Math.min(0.22, (safeLoc / 500) * 0.22);
       const height = Number((baseTierH + locMicro).toFixed(2));
 
       buildings.push({

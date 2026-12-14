@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Zap } from 'lucide-react';
 import { useWorkbench } from '../store/WorkbenchContext';
 import { Step2ModeBar } from '../components/Layout/Step2ModeBar';
@@ -26,22 +26,28 @@ export const CTScannerView: React.FC = () => {
   const [activePageId, setActivePageId] = useState<string>(
     selectedUi?.pageId ?? pages[0]?.id ?? ''
   );
+  const autoSelectedProjectRef = useRef<string | null>(null);
 
-  // Reset activePageId and probe selection whenever dataset / project changes
+  // Sync activePageId on dataset change, and auto-select first probe ONLY once per project
+  // (so dismissing CrossLinkBar via clearSelection() is respected and not immediately re-selected)
   useEffect(() => {
     const firstPage = pages[0];
     if (!firstPage) return;
-    const allElementIds = new Set(pages.flatMap((p) => p.elements.map((e) => e.id)));
     if (!pages.some((p) => p.id === activePageId)) {
       setActivePageId(firstPage.id);
     }
-    if (!selectedUi || !allElementIds.has(selectedUi.id)) {
-      setActivePageId(firstPage.id);
-      if (firstPage.elements[0]) {
-        selectUi(firstPage.elements[0].id);
+    const projectKey = `${dataset.metadata.projectName}::${pages.length}`;
+    if (autoSelectedProjectRef.current !== projectKey) {
+      autoSelectedProjectRef.current = projectKey;
+      const allElementIds = new Set(pages.flatMap((p) => p.elements.map((e) => e.id)));
+      if (!selectedUi || !allElementIds.has(selectedUi.id)) {
+        setActivePageId(firstPage.id);
+        if (firstPage.elements[0]) {
+          selectUi(firstPage.elements[0].id);
+        }
       }
     }
-  }, [dataset, dataset.metadata.projectName, pages, activePageId, selectedUi, selectUi]);
+  }, [dataset.metadata.projectName, pages, activePageId, selectedUi, selectUi]);
 
   // Keep phone/browser synced when selectedUi changes via cross-view navigation
   useEffect(() => {

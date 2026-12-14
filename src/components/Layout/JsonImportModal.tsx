@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X, Upload, Download, RotateCcw, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { useWorkbench } from '../../store/WorkbenchContext';
 
@@ -11,6 +11,15 @@ export const JsonImportModal: React.FC<JsonImportModalProps> = ({ open, onClose 
   const { dataset, importCustomJson, resetToSandboxData } = useWorkbench();
   const [rawText, setRawText] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
 
   if (!open) return null;
 
@@ -33,7 +42,9 @@ export const JsonImportModal: React.FC<JsonImportModalProps> = ({ open, onClose 
     const res = importCustomJson(rawText);
     if (res.ok) {
       setFeedback({ type: 'ok', msg: '导入成功！工作台全部 6 个视图已切换至自定义三源数据。' });
-      setTimeout(() => {
+      if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = window.setTimeout(() => {
+        closeTimerRef.current = null;
         onClose();
         setFeedback(null);
       }, 900);
@@ -66,6 +77,7 @@ export const JsonImportModal: React.FC<JsonImportModalProps> = ({ open, onClose 
           </div>
           <button
             type="button"
+            aria-label="关闭弹窗"
             onClick={onClose}
             className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
           >

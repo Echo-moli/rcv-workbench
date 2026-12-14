@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sun, Moon } from 'lucide-react';
+import { Sun, Moon, BookOpen, FlaskConical, FileJson, Compass } from 'lucide-react';
 import { useWorkbench } from '../../store/WorkbenchContext';
 import type { WorkbenchTab } from '../../types/rcv';
 
@@ -27,6 +27,9 @@ export const CockpitHeader: React.FC = () => {
     toggleThemeMode,
     hasSelectedProject,
     setHasSelectedProject,
+    startTour,
+    setLiveAnalyzerOpen,
+    setJsonImportOpen,
   } = useWorkbench();
 
   const isLight = themeMode === 'light';
@@ -127,29 +130,94 @@ export const CockpitHeader: React.FC = () => {
           })}
         </nav>
 
-        {/* Right: Single Subtle Theme Toggle */}
-        <button
-          type="button"
-          onClick={toggleThemeMode}
-          className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-            isLight
-              ? 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-              : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
-          }`}
-          title={isLight ? '切换为深色模式' : '切换为浅色模式'}
-        >
-          {isLight ? (
-            <>
-              <Moon className="h-3.5 w-3.5 text-slate-500" />
-              <span>深色</span>
-            </>
-          ) : (
-            <>
-              <Sun className="h-3.5 w-3.5 text-amber-400" />
-              <span>浅色</span>
-            </>
-          )}
-        </button>
+        {/* Right: Quick Tools + Theme Toggle */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setActiveTab('overview')}
+            aria-label="故事总览"
+            title="故事总览"
+            className={`hidden items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition xl:inline-flex ${
+              activeTab === 'overview'
+                ? 'keep-white border-blue-600 bg-blue-600 text-white'
+                : isLight
+                  ? 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                  : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+            }`}
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            <span>总览</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setLiveAnalyzerOpen(true)}
+            aria-label="现场真解析"
+            title="现场真解析：浏览器端实时解析小程序源码"
+            className={`hidden items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition lg:inline-flex ${
+              isLight
+                ? 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+            }`}
+          >
+            <FlaskConical className="h-3.5 w-3.5 text-cyan-500" />
+            <span>真解析</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setJsonImportOpen(true)}
+            aria-label="导入 JSON"
+            title="导入三源分析 JSON"
+            className={`hidden items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition lg:inline-flex ${
+              isLight
+                ? 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+            }`}
+          >
+            <FileJson className="h-3.5 w-3.5 text-amber-500" />
+            <span>导入 JSON</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={startTour}
+            aria-label="新手导览"
+            title="开启 5 步故事导览"
+            className={`hidden items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition xl:inline-flex ${
+              isLight
+                ? 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+            }`}
+          >
+            <Compass className="h-3.5 w-3.5 text-emerald-500" />
+            <span>导览</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleThemeMode}
+            aria-label={isLight ? '切换为深色模式' : '切换为浅色模式'}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+              isLight
+                ? 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white'
+            }`}
+            title={isLight ? '切换为深色模式' : '切换为浅色模式'}
+          >
+            {isLight ? (
+              <>
+                <Moon className="h-3.5 w-3.5 text-slate-500" />
+                <span>深色</span>
+              </>
+            ) : (
+              <>
+                <Sun className="h-3.5 w-3.5 text-amber-400" />
+                <span>浅色</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
     </header>
   );

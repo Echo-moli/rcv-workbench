@@ -1,3 +1,10 @@
+import {
+  buildLineStartOffsets,
+  getLineNumberFast,
+  maskSourceForCodeScan,
+  normalizeApiEndpointPath,
+} from './sourceMasking';
+
 export interface ExtractedApiCall {
   id: string;
   kind: 'wx.request' | 'wx.cloud.callFunction';
@@ -48,20 +55,11 @@ export interface PresetCodeFile {
   code: string;
 }
 
-/** Compute 1-based line number from character index */
-function getLineNumber(source: string, index: number): number {
-  let line = 1;
-  for (let i = 0; i < index && i < source.length; i++) {
-    if (source.charCodeAt(i) === 10) line++;
-  }
-  return line;
-}
-
 /** Extract balanced {...} block starting at the first '{' at or after startIndex */
 function extractBalancedBraces(
   source: string,
   startIndex: number
-): { body: string; endIndex: number } | null {
+): { body: string; openIndex: number; endIndex: number } | null {
   const openIdx = source.indexOf('{', startIndex);
   if (openIdx === -1) return null;
 
@@ -91,6 +89,7 @@ function extractBalancedBraces(
       if (depth === 0) {
         return {
           body: source.slice(openIdx + 1, i),
+          openIndex: openIdx,
           endIndex: i,
         };
       }
@@ -164,27 +163,7 @@ function findNestedObjectKeys(block: string, propName: string): string[] {
 
 /** Normalize raw URL or template string into a clean OpenAPI path */
 function normalizeUrlPath(raw: string, isCloud: boolean): string {
-  if (isCloud) {
-    const cleanName = raw.replace(/^['"`]|['"`]$/g, '').trim();
-    return `/cloud/${cleanName || 'unknownFn'}`;
-  }
-  let s = raw.trim();
-  // Strip outer quotes or backticks
-  s = s.replace(/^['"`]|['"`]$/g, '');
-  // Strip leading protocol/domain or BASE_URL expression
-  s = s.replace(/^https?:\/\/[^/]+/i, '');
-  s = s.replace(/^\$\{[^}]*(?:BASE|HOST|API_URL|DOMAIN)[^}]*\}/i, '');
-  s = s.replace(/^[A-Za-z_$][\w$.]*\s*\+\s*['"`]/, '');
-  s = s.replace(/['"`]\s*\+\s*[A-Za-z_$][\w$.]*/g, '/{param}');
-  // Convert template expressions like ${poiId} -> {poiId}
-  s = s.replace(/\$\{\s*(?:this\.data\.|query\.|options\.)?([A-Za-z_$][\w$]*)\s*\}/g, '{$1}');
-  // Strip query string
-  const qIdx = s.indexOf('?');
-  if (qIdx !== -1) s = s.slice(0, qIdx);
-  s = s.trim();
-  if (!s) return '/api/unknown';
-  if (!s.startsWith('/')) s = '/' + s;
-  return s.replace(/\/{2,}/g, '/');
+  return normalizeApiEndpointPath(raw, isCloud ? '/cloud/' : '');
 }
 
 /** Infer a plausible sample value for a field name */
@@ -212,26 +191,27 @@ function inferSampleValue(field: string): unknown {
 export function parseMiniProgramSource(source: string): LiveParseResult {
   const lineCount = source ? source.split(/\r?\n/).length : 0;
   const charCount = source.length;
+  const lineOffsets = buildLineStartOffsets(source);
+  const masked = maskSourceForCodeScan(source);
   const apis: ExtractedApiCall[] = [];
   const stateKeys: ExtractedStateKey[] = [];
   const storageKeys: ExtractedStorageKey[] = [];
   const wxmlBindings: ExtractedWxmlBinding[] = [];
 
   // 1. Scan wx.request({ ... })
-  const reqRegex = /wx\.request\s*\(/g;
+  const reqRegex = /\bwx\.request\s*\(/g;
   let match: RegExpExecArray | null;
   let apiCounter = 1;
 
-  while ((match = reqRegex.exec(source)) !== null) {
-    const line = getLineNumber(source, match.index);
+  while ((match = reqRegex.exec(masked)) !== null) {
+    const line = getLineNumberFast(lineOffsets, match.index);
     const block = extractBalancedBraces(source, match.index + match[0].length);
     if (!block) continue;
 
     const body = block.body;
 
-    // Extract url
-    const urlMatch =
-      body.match(/\burl\s*:\s*(`[^`]*`|'[^']*'|"[^"]*"|[^\n,}]+)/) ?? null;
+    // Extract url (capture full expression including string concatenation like '...' + poiId)
+    const urlMatch = body.match(/\burl\s*:\s*([^\n,}]+)/) ?? null;
     const rawUrl = urlMatch ? urlMatch[1].trim() : '/api/unknown';
     const normalizedPath = normalizeUrlPath(rawUrl, false);
 
@@ -243,7 +223,7 @@ export function parseMiniProgramSource(source: string): LiveParseResult {
     const paramKeys = findNestedObjectKeys(body, 'data');
 
     // Extract response fields from res.data.xxx inside block or following 6 lines
-    const lookahead = source.slice(match.index, Math.min(source.length, block.endIndex + 260));
+    const lookahead = masked.slice(match.index, Math.min(source.length, block.endIndex + 260));
     const respFields = new Set<string>();
     const respFieldRe = /\b(?:res|resp|response|result)\.data(?:\.data)?\.([A-Za-z_$][\w$]*)/g;
     let rf: RegExpExecArray | null;
@@ -284,9 +264,9 @@ export function parseMiniProgramSource(source: string): LiveParseResult {
   }
 
   // 2. Scan wx.cloud.callFunction({ ... })
-  const cloudRegex = /wx\.cloud\.callFunction\s*\(/g;
-  while ((match = cloudRegex.exec(source)) !== null) {
-    const line = getLineNumber(source, match.index);
+  const cloudRegex = /\bwx\.cloud\.callFunction\s*\(/g;
+  while ((match = cloudRegex.exec(masked)) !== null) {
+    const line = getLineNumberFast(lineOffsets, match.index);
     const block = extractBalancedBraces(source, match.index + match[0].length);
     if (!block) continue;
     const body = block.body;
@@ -295,7 +275,7 @@ export function parseMiniProgramSource(source: string): LiveParseResult {
     const fnName = nameMatch ? nameMatch[1] : 'unknownCloudFn';
     const paramKeys = findNestedObjectKeys(body, 'data');
 
-    const lookahead = source.slice(match.index, Math.min(source.length, block.endIndex + 260));
+    const lookahead = masked.slice(match.index, Math.min(source.length, block.endIndex + 260));
     const respFields = new Set<string>();
     const rfRe = /\b(?:res|resp)\.result(?:\.data)?\.([A-Za-z_$][\w$]*)/g;
     let rf: RegExpExecArray | null;
@@ -318,16 +298,17 @@ export function parseMiniProgramSource(source: string): LiveParseResult {
   }
 
   // 3. Scan Page({ data: { ... } }) / Component({ data: { ... } })
-  const pageDataRe = /(?:Page|Component)\s*\(\s*\{/g;
-  while ((match = pageDataRe.exec(source)) !== null) {
+  const pageDataRe = /\b(?:Page|Component)\s*\(\s*\{/g;
+  while ((match = pageDataRe.exec(masked)) !== null) {
     const pageBlock = extractBalancedBraces(source, match.index + match[0].length - 1);
     if (!pageBlock) continue;
+    const maskedPageBody = masked.slice(pageBlock.openIndex + 1, pageBlock.endIndex);
     const dataPropRe = /\bdata\s*:\s*\{/;
-    const dm = dataPropRe.exec(pageBlock.body);
+    const dm = dataPropRe.exec(maskedPageBody);
     if (!dm) continue;
     const dataBlock = extractBalancedBraces(pageBlock.body, dm.index + dm[0].length - 1);
     if (!dataBlock) continue;
-    const baseLine = getLineNumber(source, match.index + dm.index);
+    const baseLine = getLineNumberFast(lineOffsets, pageBlock.openIndex + 1 + dm.index);
     extractTopLevelObjectKeys(dataBlock.body).forEach((key) => {
       stateKeys.push({ key, source: 'Page.data', line: baseLine });
     });
@@ -335,8 +316,8 @@ export function parseMiniProgramSource(source: string): LiveParseResult {
 
   // 4. Scan this.setData({ ... })
   const setDataRe = /\.setData\s*\(/g;
-  while ((match = setDataRe.exec(source)) !== null) {
-    const line = getLineNumber(source, match.index);
+  while ((match = setDataRe.exec(masked)) !== null) {
+    const line = getLineNumberFast(lineOffsets, match.index);
     const block = extractBalancedBraces(source, match.index + match[0].length);
     if (!block) continue;
     extractTopLevelObjectKeys(block.body).forEach((key) => {
@@ -345,23 +326,30 @@ export function parseMiniProgramSource(source: string): LiveParseResult {
   }
 
   // 5. Scan wx.*Storage*
-  const storageSyncRe = /wx\.(get|set|remove)StorageSync\s*\(\s*['"`]([^'"`]+)['"`]/g;
-  while ((match = storageSyncRe.exec(source)) !== null) {
+  const storageSyncRe = /\bwx\.(get|set|remove)StorageSync\s*\(/g;
+  while ((match = storageSyncRe.exec(masked)) !== null) {
+    const argSlice = source.slice(match.index + match[0].length, match.index + match[0].length + 120);
+    const keyM = argSlice.match(/^\s*['"`]([^'"`]+)['"`]/);
+    if (!keyM) continue;
     const op = match[1] === 'get' ? 'read' : match[1] === 'set' ? 'write' : 'remove';
     storageKeys.push({
-      key: match[2],
+      key: keyM[1],
       op,
-      line: getLineNumber(source, match.index),
+      line: getLineNumberFast(lineOffsets, match.index),
     });
   }
 
-  const storageAsyncRe = /wx\.(get|set|remove)Storage\s*\(\s*\{[^}]*\bkey\s*:\s*['"`]([^'"`]+)['"`]/g;
-  while ((match = storageAsyncRe.exec(source)) !== null) {
+  const storageAsyncRe = /\bwx\.(get|set|remove)Storage\s*\(/g;
+  while ((match = storageAsyncRe.exec(masked)) !== null) {
+    const block = extractBalancedBraces(source, match.index + match[0].length);
+    if (!block) continue;
+    const keyM = block.body.match(/\bkey\s*:\s*['"`]([^'"`]+)['"`]/);
+    if (!keyM) continue;
     const op = match[1] === 'get' ? 'read' : match[1] === 'set' ? 'write' : 'remove';
     storageKeys.push({
-      key: match[2],
+      key: keyM[1],
       op,
-      line: getLineNumber(source, match.index),
+      line: getLineNumberFast(lineOffsets, match.index),
     });
   }
 
@@ -371,7 +359,7 @@ export function parseMiniProgramSource(source: string): LiveParseResult {
     wxmlBindings.push({
       kind: 'event',
       name: match[1],
-      line: getLineNumber(source, match.index),
+      line: getLineNumberFast(lineOffsets, match.index),
     });
   }
 

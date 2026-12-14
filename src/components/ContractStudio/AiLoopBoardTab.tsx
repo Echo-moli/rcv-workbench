@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useWorkbench } from '../../store/WorkbenchContext';
 import type { AiLoopStage, AiLoopTask } from '../../types/rcv';
@@ -19,6 +19,15 @@ export const AiLoopBoardTab: React.FC<Props> = ({ onJumpToContractApi }) => {
   const isLight = themeMode === 'light';
   const [tasks, setTasks] = useState<AiLoopTask[]>(dataset.aiLoopTasks);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const retryTimersRef = useRef<Set<number>>(new Set());
+
+  useEffect(() => {
+    const timers = retryTimersRef.current;
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+      timers.clear();
+    };
+  }, []);
 
   useEffect(() => {
     setTasks(dataset.aiLoopTasks);
@@ -62,7 +71,8 @@ export const AiLoopBoardTab: React.FC<Props> = ({ onJumpToContractApi }) => {
       )
     );
 
-    window.setTimeout(() => {
+    const timerId = window.setTimeout(() => {
+      retryTimersRef.current.delete(timerId);
       setTasks((prev) =>
         prev.map((t) =>
           t.id === taskId
@@ -78,6 +88,7 @@ export const AiLoopBoardTab: React.FC<Props> = ({ onJumpToContractApi }) => {
         )
       );
     }, 800);
+    retryTimersRef.current.add(timerId);
   };
 
   const passedCount = tasks.filter((t) => t.status === 'passed').length;

@@ -56,7 +56,9 @@ function shouldAcceptFile(file: File, relPath: string): boolean {
 
 export const VisualParserView: React.FC = () => {
   const {
+    dataset,
     analysisResult,
+    isCustomProject,
     hasSelectedProject,
     setHasSelectedProject,
     runVisualAnalysis,
@@ -87,10 +89,10 @@ export const VisualParserView: React.FC = () => {
   useEffect(() => () => clearTimer(), [clearTimer]);
 
   useEffect(() => {
-    if (hasSelectedProject && !analysisResult && SAMPLE_FRONTEND_BUNDLES[0]) {
+    if (hasSelectedProject && !isCustomProject && !analysisResult && SAMPLE_FRONTEND_BUNDLES[0]) {
       runVisualAnalysis(SAMPLE_FRONTEND_BUNDLES[0].files, '智能导游微信小程序');
     }
-  }, [hasSelectedProject, analysisResult, runVisualAnalysis]);
+  }, [hasSelectedProject, isCustomProject, analysisResult, runVisualAnalysis]);
 
   const startBriefScan = (label: string, onComplete: () => void) => {
     clearTimer();
@@ -307,6 +309,48 @@ export const VisualParserView: React.FC = () => {
             </div>
             <div className="mt-1 text-[11px] text-slate-500">含 .js.map 源码还原 · 4 个文件</div>
           </button>
+        </div>
+      </section>
+    );
+  }
+
+  // Custom JSON imported directly without raw source upload
+  if (!isScanning && isCustomProject && !analysisResult) {
+    return (
+      <section className="mx-auto flex h-[calc(100vh-145px)] max-w-lg flex-col items-center justify-center">
+        <div
+          className={`flex w-full flex-col items-center rounded-2xl border p-8 text-center ${
+            isLight ? 'border-slate-200 bg-white shadow-xs' : 'border-slate-800 bg-slate-900'
+          }`}
+        >
+          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            已载入自定义三源 JSON：{dataset.metadata.miniProgramName || dataset.metadata.projectName}
+          </div>
+          <p className="mt-2 text-xs text-slate-500">
+            包含 {dataset.modules.length} 个模块、{dataset.apiEndpoints.length} 个接口与{' '}
+            {dataset.stateNodes.length} 个状态节点。由于该数据通过 JSON 直接导入，不含原始前端源码文件，请前往后续视图查看。
+          </p>
+          <div className="mt-5 flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setHasSelectedProject(false)}
+              className={`rounded-lg border px-4 py-2 text-xs font-medium transition ${
+                isLight
+                  ? 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+              }`}
+            >
+              重新上传源码
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('ct')}
+              className="keep-white inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-blue-700"
+            >
+              <span>进入视觉透视</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </section>
     );

@@ -42,17 +42,15 @@ export const TimeTravelE2eReplay: React.FC = () => {
 
   useEffect(() => {
     if (!isPlaying || frames.length <= 1) return;
+    if (safeFrameIdx >= frames.length - 1) {
+      setIsPlaying(false);
+      return;
+    }
     const timer = window.setInterval(() => {
-      setFrameIndex((prev) => {
-        if (prev >= frames.length - 1) {
-          setIsPlaying(false);
-          return prev;
-        }
-        return prev + 1;
-      });
+      setFrameIndex((prev) => Math.min(frames.length - 1, prev + 1));
     }, 1350);
     return () => window.clearInterval(timer);
-  }, [isPlaying, frames.length]);
+  }, [isPlaying, frames.length, safeFrameIdx]);
 
   const handleIlluminateInCity = () => {
     if (!activePath) return;
@@ -221,6 +219,8 @@ export const TimeTravelE2eReplay: React.FC = () => {
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
+                    aria-label="重置到第 1 步"
+                    title="重置到第 1 步"
                     onClick={() => {
                       setIsPlaying(false);
                       setFrameIndex(0);
@@ -235,6 +235,8 @@ export const TimeTravelE2eReplay: React.FC = () => {
                   </button>
                   <button
                     type="button"
+                    aria-label="上一帧"
+                    title="上一帧"
                     onClick={() => {
                       setIsPlaying(false);
                       setFrameIndex((i) => Math.max(0, i - 1));
@@ -250,6 +252,7 @@ export const TimeTravelE2eReplay: React.FC = () => {
                   </button>
                   <button
                     type="button"
+                    aria-label={isPlaying ? '暂停回放' : '开始回放'}
                     onClick={() => {
                       if (safeFrameIdx >= frames.length - 1) setFrameIndex(0);
                       setIsPlaying((p) => !p);
@@ -262,6 +265,8 @@ export const TimeTravelE2eReplay: React.FC = () => {
                   </button>
                   <button
                     type="button"
+                    aria-label="下一帧"
+                    title="下一帧"
                     onClick={() => {
                       setIsPlaying(false);
                       setFrameIndex((i) => Math.min(frames.length - 1, i + 1));
@@ -279,6 +284,7 @@ export const TimeTravelE2eReplay: React.FC = () => {
 
                 <input
                   type="range"
+                  aria-label="回放时间轴进度"
                   min={0}
                   max={Math.max(0, frames.length - 1)}
                   step={1}

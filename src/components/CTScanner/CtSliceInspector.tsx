@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   ChevronDown,
   Play,
@@ -63,8 +63,19 @@ export const CtSliceInspector: React.FC<CtSliceInspectorProps> = ({
   const [showJson, setShowJson] = useState(false);
   const [mockTesting, setMockTesting] = useState(false);
   const [mockLatency, setMockLatency] = useState<number | null>(null);
+  const mockTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    return () => {
+      if (mockTimerRef.current !== null) window.clearTimeout(mockTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (mockTimerRef.current !== null) {
+      window.clearTimeout(mockTimerRef.current);
+      mockTimerRef.current = null;
+    }
     setShowCode(false);
     setShowJson(false);
     setMockTesting(false);
@@ -75,7 +86,9 @@ export const CtSliceInspector: React.FC<CtSliceInspectorProps> = ({
     if (!api) return;
     setMockTesting(true);
     setMockLatency(null);
-    window.setTimeout(() => {
+    if (mockTimerRef.current !== null) window.clearTimeout(mockTimerRef.current);
+    mockTimerRef.current = window.setTimeout(() => {
+      mockTimerRef.current = null;
       setMockTesting(false);
       setMockLatency(api.mockLatencyMs);
     }, 260);

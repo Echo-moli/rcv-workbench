@@ -22,6 +22,12 @@ import {
   isNonBusinessFile,
   type ModuleRole,
 } from './semanticFeatureInferer';
+import {
+  buildLineStartOffsets,
+  getLineNumberFast,
+  maskSourceForCodeScan,
+  normalizeApiEndpointPath,
+} from './sourceMasking';
 
 export { exportPrdMarkdown, exportApiDocMarkdown, exportFunctionalDesignMarkdown, isNonBusinessFile };
 export type {
@@ -345,18 +351,10 @@ function getFileExt(path: string): string {
   return idx >= 0 ? lower.slice(idx) : '';
 }
 
-function getLineNumber(source: string, index: number): number {
-  let line = 1;
-  for (let i = 0; i < index && i < source.length; i++) {
-    if (source.charCodeAt(i) === 10) line++;
-  }
-  return line;
-}
-
 function extractBalancedBraces(
   source: string,
   startIndex: number
-): { body: string; endIndex: number } | null {
+): { body: string; openIndex: number; endIndex: number } | null {
   const openIdx = source.indexOf('{', startIndex);
   if (openIdx === -1) return null;
   let depth = 0;
@@ -374,7 +372,7 @@ function extractBalancedBraces(
     else if (ch === '{') depth++;
     else if (ch === '}') {
       depth--;
-      if (depth === 0) return { body: source.slice(openIdx + 1, i), endIndex: i };
+      if (depth === 0) return { body: source.slice(openIdx + 1, i), openIndex: openIdx, endIndex: i };
     }
   }
   return null;
@@ -432,21 +430,7 @@ function findNestedPropKeys(block: string, propName: string): string[] {
 }
 
 function normalizeEndpointPath(raw: string, prefix = ''): string {
-  let s = raw.trim().replace(/^['"`]|['"`]$/g, '');
-  if (prefix) {
-    return `${prefix}${s.replace(/^\/+/, '')}`;
-  }
-  s = s.replace(/^https?:\/\/[^/]+/i, '');
-  s = s.replace(/^\$\{[^}]*(?:BASE|HOST|API|ORIGIN|URL)[^}]*\}/i, '');
-  s = s.replace(/^[A-Za-z_$][\w$.]*\s*\+\s*['"`]/, '');
-  s = s.replace(/['"`]\s*\+\s*[A-Za-z_$][\w$.]*/g, '/{param}');
-  s = s.replace(/\$\{\s*(?:this\.data\.|query\.|params\.|props\.)?([A-Za-z_$][\w$]*)\s*\}/g, '{$1}');
-  const qIdx = s.indexOf('?');
-  if (qIdx !== -1) s = s.slice(0, qIdx);
-  s = s.trim();
-  if (!s) return '/api/unknown';
-  if (!s.startsWith('/')) s = '/' + s;
-  return s.replace(/\/{2,}/g, '/');
+  return normalizeApiEndpointPath(raw, prefix);
 }
 
 function classifyModuleCategory(path: string, ext: string): ModuleCategory {
@@ -763,20 +747,23 @@ export function analyzeFrontendFiles(
 
     const complexity = estimateComplexity(content);
     const imports: string[] = [];
+    const lineOffsets = buildLineStartOffsets(content);
+    const isMarkupFile = ext === '.wxml' || ext === '.html' || ext === '.htm';
+    const masked = ext === '.json' ? content : maskSourceForCodeScan(content, isMarkupFile);
 
     let fileApiCount = 0;
     let fileStateCount = 0;
     let fileStorageCount = 0;
     let fileTriggerCount = 0;
 
-    // Detect framework hints
+    // Detect framework hints (non-mutually-exclusive voting so mixed repos are tallied accurately)
     let fileFw: DetectedFramework = 'web-h5';
     const isMp =
       ext === '.wxml' ||
       ext === '.wxss' ||
       ext === '.wxs' ||
       file.path.endsWith('app.json') ||
-      /\bwx\.(request|cloud|getStorageSync|navigateTo)\b|\bPage\s*\(\s*\{/.test(content);
+      /\bwx\.(request|cloud|getStorageSync|navigateTo)\b|\bPage\s*\(\s*\{/.test(masked);
     const isVue =
       ext === '.vue' ||
       /from\s+['"]vue['"]|from\s+['"]pinia['"]|\bdefineStore\s*\(/.test(content);
@@ -785,15 +772,16 @@ export function analyzeFrontendFiles(
       ext === '.jsx' ||
       /from\s+['"]react['"]|\buseState\s*\(|\buseEffect\s*\(/.test(content);
 
+    if (isMp) fwVotes['wechat-miniprogram'] += 3;
+    if (isVue) fwVotes.vue += 3;
+    if (isReact) fwVotes.react += 3;
+
     if (isMp) {
       fileFw = 'wechat-miniprogram';
-      fwVotes['wechat-miniprogram'] += 3;
     } else if (isVue) {
       fileFw = 'vue';
-      fwVotes.vue += 3;
     } else if (isReact) {
       fileFw = 'react';
-      fwVotes.react += 3;
     } else {
       fwVotes['web-h5'] += 1;
     }
@@ -901,19 +889,19 @@ export function analyzeFrontendFiles(
       if (r) routesSet.add(r);
     }
 
-    // 2d. Network / API extraction
+    // 2d. Network / API extraction (scanned on lexically masked code to eliminate comment/string false positives)
     // WeChat wx.request
-    const wxReqRe = /wx\.(?:request|uploadFile)\s*\(/g;
-    while ((m = wxReqRe.exec(content)) !== null) {
-      const line = getLineNumber(content, m.index);
+    const wxReqRe = /\bwx\.(?:request|uploadFile)\s*\(/g;
+    while ((m = wxReqRe.exec(masked)) !== null) {
+      const line = getLineNumberFast(lineOffsets, m.index);
       const block = extractBalancedBraces(content, m.index + m[0].length);
       if (!block) continue;
-      const urlM = block.body.match(/\burl\s*:\s*(`[^`]*`|'[^']*'|"[^"]*"|[^\n,}]+)/);
+      const urlM = block.body.match(/\burl\s*:\s*([^\n,}]+)/);
       const rawUrl = urlM ? urlM[1].trim() : '/api/unknown';
       const methodM = block.body.match(/\bmethod\s*:\s*['"`](GET|POST|PUT|DELETE)['"`]/i);
       const method = (methodM ? methodM[1].toUpperCase() : m[0].includes('upload') ? 'POST' : 'GET') as ExtractedApiCall['method'];
       const paramKeys = findNestedPropKeys(block.body, 'data');
-      const lookahead = content.slice(m.index, Math.min(content.length, block.endIndex + 260));
+      const lookahead = masked.slice(m.index, Math.min(content.length, block.endIndex + 260));
       const respFields = new Set<string>();
       const rfRe = /\b(?:res|resp|response)\.data(?:\.data)?\.([A-Za-z_$][\w$]*)/g;
       let rf: RegExpExecArray | null;
@@ -937,9 +925,9 @@ export function analyzeFrontendFiles(
     }
 
     // WeChat wx.cloud.callFunction
-    const wxCloudRe = /wx\.cloud\.callFunction\s*\(/g;
-    while ((m = wxCloudRe.exec(content)) !== null) {
-      const line = getLineNumber(content, m.index);
+    const wxCloudRe = /\bwx\.cloud\.callFunction\s*\(/g;
+    while ((m = wxCloudRe.exec(masked)) !== null) {
+      const line = getLineNumberFast(lineOffsets, m.index);
       const block = extractBalancedBraces(content, m.index + m[0].length);
       if (!block) continue;
       const nameM = block.body.match(/\bname\s*:\s*['"`]([^'"`]+)['"`]/);
@@ -962,14 +950,17 @@ export function analyzeFrontendFiles(
     }
 
     // fetch(url, opts)
-    const fetchRe = /\bfetch\s*\(\s*(`[^`]*`|'[^']*'|"[^"]*")(?:\s*,\s*\{)?/g;
-    while ((m = fetchRe.exec(content)) !== null) {
-      const line = getLineNumber(content, m.index);
-      const rawUrl = m[1];
+    const fetchCallRe = /\bfetch\s*\(/g;
+    while ((m = fetchCallRe.exec(masked)) !== null) {
+      const argSlice = content.slice(m.index + m[0].length, m.index + m[0].length + 400);
+      const urlArgM = argSlice.match(/^\s*(`[^`]*`|'[^']*'|"[^"]*")(?:\s*,\s*(\{))?/);
+      if (!urlArgM) continue;
+      const line = getLineNumberFast(lineOffsets, m.index);
+      const rawUrl = urlArgM[1];
       let method: ExtractedApiCall['method'] = 'GET';
       let paramKeys: string[] = [];
-      if (m[0].endsWith('{')) {
-        const block = extractBalancedBraces(content, m.index + m[0].length - 1);
+      if (urlArgM[2] === '{') {
+        const block = extractBalancedBraces(content, m.index + m[0].length + urlArgM[0].length - 1);
         if (block) {
           const methodM = block.body.match(/\bmethod\s*:\s*['"`](GET|POST|PUT|DELETE)['"`]/i);
           if (methodM) method = methodM[1].toUpperCase() as ExtractedApiCall['method'];
@@ -997,13 +988,17 @@ export function analyzeFrontendFiles(
     }
 
     // axios.get/post/put/delete(...) or http.get/post(...)
-    const axiosRe = /\b(?:axios|apiClient|http)\.(get|post|put|delete|patch)\s*(?:<[^>]+>)?\s*\(\s*(`[^`]*`|'[^']*'|"[^"]*")/gi;
-    while ((m = axiosRe.exec(content)) !== null) {
-      const line = getLineNumber(content, m.index);
+    const axiosCallRe = /\b(?:axios|apiClient|http)\.(get|post|put|delete|patch)\s*(?:<[^>]+>)?\s*\(/gi;
+    while ((m = axiosCallRe.exec(masked)) !== null) {
+      const argStart = m.index + m[0].length;
+      const argSlice = content.slice(argStart, argStart + 400);
+      const urlArgM = argSlice.match(/^\s*(`[^`]*`|'[^']*'|"[^"]*")/);
+      if (!urlArgM) continue;
+      const line = getLineNumberFast(lineOffsets, m.index);
       const rawMethod = m[1].toUpperCase();
       const method = (rawMethod === 'PATCH' ? 'PUT' : rawMethod) as ExtractedApiCall['method'];
-      const rawUrl = m[2];
-      const after = content.slice(m.index + m[0].length, m.index + m[0].length + 220);
+      const rawUrl = urlArgM[1];
+      const after = content.slice(argStart + urlArgM[0].length, argStart + urlArgM[0].length + 220);
       let paramKeys: string[] = [];
       const argObjM = after.match(/^\s*,\s*\{/);
       if (argObjM) {
@@ -1030,16 +1025,19 @@ export function analyzeFrontendFiles(
     }
 
     // WebSocket / wx.connectSocket
-    const wsRe = /(?:new\s+WebSocket|wx\.connectSocket)\s*\(\s*(?:\{\s*url\s*:\s*)?(`[^`]*`|'[^']*'|"[^"]*")/g;
-    while ((m = wsRe.exec(content)) !== null) {
+    const wsCallRe = /(?:new\s+WebSocket|wx\.connectSocket)\s*\(/g;
+    while ((m = wsCallRe.exec(masked)) !== null) {
+      const argSlice = content.slice(m.index + m[0].length, m.index + m[0].length + 260);
+      const wsUrlM = argSlice.match(/^\s*(?:\{\s*url\s*:\s*)?(`[^`]*`|'[^']*'|"[^"]*")/);
+      if (!wsUrlM) continue;
       apis.push({
         id: `api-ext-${apiCounter++}`,
         filePath: file.path,
-        line: getLineNumber(content, m.index),
+        line: getLineNumberFast(lineOffsets, m.index),
         kind: 'websocket',
         method: 'GET',
-        rawUrl: m[1],
-        normalizedPath: normalizeEndpointPath(m[1]),
+        rawUrl: wsUrlM[1],
+        normalizedPath: normalizeEndpointPath(wsUrlM[1]),
         paramKeys: [],
         responseFields: ['event', 'payload'],
         confidence: 0.88,
@@ -1050,15 +1048,16 @@ export function analyzeFrontendFiles(
 
     // 2e. State extraction (MiniProgram / React / Vue / Stores)
     // MiniProgram Page/Component data
-    const pageRe = /(?:Page|Component)\s*\(\s*\{/g;
-    while ((m = pageRe.exec(content)) !== null) {
+    const pageRe = /\b(?:Page|Component)\s*\(\s*\{/g;
+    while ((m = pageRe.exec(masked)) !== null) {
       const pBlock = extractBalancedBraces(content, m.index + m[0].length - 1);
       if (!pBlock) continue;
-      const dMatch = /\bdata\s*:\s*\{/.exec(pBlock.body);
+      const maskedPageBody = masked.slice(pBlock.openIndex + 1, pBlock.endIndex);
+      const dMatch = /\bdata\s*:\s*\{/.exec(maskedPageBody);
       if (!dMatch) continue;
       const dBlock = extractBalancedBraces(pBlock.body, dMatch.index + dMatch[0].length - 1);
       if (!dBlock) continue;
-      const line = getLineNumber(content, m.index + dMatch.index);
+      const line = getLineNumberFast(lineOffsets, pBlock.openIndex + 1 + dMatch.index);
       extractTopLevelKeys(dBlock.body).forEach((key) => {
         states.push({ id: `st-ext-${stateCounter++}`, filePath: file.path, line, key, kind: 'Page.data', framework: '微信小程序' });
         fileStateCount++;
@@ -1067,8 +1066,8 @@ export function analyzeFrontendFiles(
 
     // MiniProgram setData
     const setDataRe = /\.setData\s*\(/g;
-    while ((m = setDataRe.exec(content)) !== null) {
-      const line = getLineNumber(content, m.index);
+    while ((m = setDataRe.exec(masked)) !== null) {
+      const line = getLineNumberFast(lineOffsets, m.index);
       const block = extractBalancedBraces(content, m.index + m[0].length);
       if (!block) continue;
       extractTopLevelKeys(block.body).forEach((key) => {
@@ -1078,12 +1077,12 @@ export function analyzeFrontendFiles(
     }
 
     // React useState / useReducer
-    const reactStateRe = /const\s*\[\s*([A-Za-z_$][\w$]*)\s*,\s*[A-Za-z_$][\w$]*\s*\]\s*=\s*(useState|useReducer)\b/g;
-    while ((m = reactStateRe.exec(content)) !== null) {
+    const reactStateRe = /\bconst\s*\[\s*([A-Za-z_$][\w$]*)\s*,\s*[A-Za-z_$][\w$]*\s*\]\s*=\s*(useState|useReducer)\b/g;
+    while ((m = reactStateRe.exec(masked)) !== null) {
       states.push({
         id: `st-ext-${stateCounter++}`,
         filePath: file.path,
-        line: getLineNumber(content, m.index),
+        line: getLineNumberFast(lineOffsets, m.index),
         key: m[1],
         kind: m[2] === 'useReducer' ? 'useReducer' : 'useState',
         framework: 'React',
@@ -1092,12 +1091,12 @@ export function analyzeFrontendFiles(
     }
 
     // Vue ref / reactive
-    const vueStateRe = /const\s+([A-Za-z_$][\w$]*)\s*=\s*(ref|reactive)\s*(?:<[^>]+>)?\s*\(/g;
-    while ((m = vueStateRe.exec(content)) !== null) {
+    const vueStateRe = /\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*(ref|reactive)\s*(?:<[^>]+>)?\s*\(/g;
+    while ((m = vueStateRe.exec(masked)) !== null) {
       states.push({
         id: `st-ext-${stateCounter++}`,
         filePath: file.path,
-        line: getLineNumber(content, m.index),
+        line: getLineNumberFast(lineOffsets, m.index),
         key: m[1],
         kind: m[2] === 'reactive' ? 'vue-reactive' : 'vue-ref',
         framework: 'Vue 3',
@@ -1106,13 +1105,16 @@ export function analyzeFrontendFiles(
     }
 
     // Pinia defineStore / Zustand create
-    const storeRe = /defineStore\s*\(\s*['"`]([^'"`]+)['"`]/g;
-    while ((m = storeRe.exec(content)) !== null) {
+    const storeRe = /\bdefineStore\s*\(/g;
+    while ((m = storeRe.exec(masked)) !== null) {
+      const argSlice = content.slice(m.index + m[0].length, m.index + m[0].length + 120);
+      const nameM = argSlice.match(/^\s*['"`]([^'"`]+)['"`]/);
+      if (!nameM) continue;
       states.push({
         id: `st-ext-${stateCounter++}`,
         filePath: file.path,
-        line: getLineNumber(content, m.index),
-        key: `store:${m[1]}`,
+        line: getLineNumberFast(lineOffsets, m.index),
+        key: `store:${nameM[1]}`,
         kind: 'store',
         framework: 'Pinia / Vue',
       });
@@ -1120,26 +1122,32 @@ export function analyzeFrontendFiles(
     }
 
     // 2f. Storage extraction
-    const wxStoreRe = /wx\.(get|set|remove)StorageSync\s*\(\s*['"`]([^'"`]+)['"`]/g;
-    while ((m = wxStoreRe.exec(content)) !== null) {
+    const wxStoreRe = /\bwx\.(get|set|remove)StorageSync\s*\(/g;
+    while ((m = wxStoreRe.exec(masked)) !== null) {
+      const argSlice = content.slice(m.index + m[0].length, m.index + m[0].length + 120);
+      const keyM = argSlice.match(/^\s*['"`]([^'"`]+)['"`]/);
+      if (!keyM) continue;
       storages.push({
         id: `stg-ext-${storageCounter++}`,
         filePath: file.path,
-        line: getLineNumber(content, m.index),
-        key: m[2],
+        line: getLineNumberFast(lineOffsets, m.index),
+        key: keyM[1],
         engine: 'wx.Storage',
         op: m[1] === 'get' ? 'read' : m[1] === 'set' ? 'write' : 'remove',
       });
       fileStorageCount++;
     }
 
-    const webStoreRe = /\b(localStorage|sessionStorage)\.(getItem|setItem|removeItem)\s*\(\s*['"`]([^'"`]+)['"`]/g;
-    while ((m = webStoreRe.exec(content)) !== null) {
+    const webStoreRe = /\b(localStorage|sessionStorage)\.(getItem|setItem|removeItem)\s*\(/g;
+    while ((m = webStoreRe.exec(masked)) !== null) {
+      const argSlice = content.slice(m.index + m[0].length, m.index + m[0].length + 120);
+      const keyM = argSlice.match(/^\s*['"`]([^'"`]+)['"`]/);
+      if (!keyM) continue;
       storages.push({
         id: `stg-ext-${storageCounter++}`,
         filePath: file.path,
-        line: getLineNumber(content, m.index),
-        key: m[3],
+        line: getLineNumberFast(lineOffsets, m.index),
+        key: keyM[1],
         engine: m[1] as 'localStorage' | 'sessionStorage',
         op: m[2] === 'getItem' ? 'read' : m[2] === 'setItem' ? 'write' : 'remove',
       });
@@ -1152,7 +1160,7 @@ export function analyzeFrontendFiles(
       uiTriggers.push({
         id: `trg-ext-${triggerCounter++}`,
         filePath: file.path,
-        line: getLineNumber(content, m.index),
+        line: getLineNumberFast(lineOffsets, m.index),
         event: `bind${m[1]}`,
         handler: m[2],
         label: `${m[2]} (${m[1]})`,
@@ -1166,7 +1174,7 @@ export function analyzeFrontendFiles(
       uiTriggers.push({
         id: `trg-ext-${triggerCounter++}`,
         filePath: file.path,
-        line: getLineNumber(content, m.index),
+        line: getLineNumberFast(lineOffsets, m.index),
         event: m[1],
         handler: m[2],
         label: `${m[2]} (${m[1]})`,
@@ -1180,7 +1188,7 @@ export function analyzeFrontendFiles(
       uiTriggers.push({
         id: `trg-ext-${triggerCounter++}`,
         filePath: file.path,
-        line: getLineNumber(content, m.index),
+        line: getLineNumberFast(lineOffsets, m.index),
         event: `@${m[1]}`,
         handler: m[2],
         label: `${m[2]} (@${m[1]})`,
@@ -1214,14 +1222,15 @@ export function analyzeFrontendFiles(
     // 2i. Security & Health Checks
     const secretRe = /(?:api[_-]?key|secret|bearer|token)\s*[:=]\s*['"`]([A-Za-z0-9._-]{16,})['"`]/gi;
     while ((m = secretRe.exec(content)) !== null) {
+      const lineNum = getLineNumberFast(lineOffsets, m.index);
       findings.push({
         id: `find-${findingCounter++}`,
         severity: 'high',
         category: 'hardcoded-secret',
         title: '检测到疑似硬编码凭据/密钥片段',
         filePath: file.path,
-        line: getLineNumber(content, m.index),
-        detail: `第 ${getLineNumber(content, m.index)} 行存在疑似静态凭据赋值，重建后端时应迁移为环境变量或短时效签发。`,
+        line: lineNum,
+        detail: `第 ${lineNum} 行存在疑似静态凭据赋值，重建后端时应迁移为环境变量或短时效签发。`,
         recommendation: '将其移入后端密钥管理，前端改为动态换取会话令牌。',
       });
     }
@@ -1583,13 +1592,13 @@ export function synthesizeRcvDatasetFromAnalysis(result: FrontendAnalysisResult)
     return matched;
   };
 
-  // Helper: primary moduleId for a ModuleFunctionalDesign
+  // Helper: primary moduleId for a ModuleFunctionalDesign (never emit a dangling 'mod-u-1' when project is empty)
   const getDesignPrimaryModId = (mod: ModuleFunctionalDesign): string => {
     for (const sf of mod.sourceFiles) {
       const id = pathToModId.get(sf);
       if (id) return id;
     }
-    return selectedFiles[0]?.id ?? 'mod-u-1';
+    return selectedFiles[0]?.id ?? '';
   };
 
   // 3. Real Semantic Statechart Nodes & Navigation-Driven Transitions (Step 2 · 交互流程)
@@ -1634,7 +1643,7 @@ export function synthesizeRcvDatasetFromAnalysis(result: FrontendAnalysisResult)
       group: 'discovery',
       x: 90,
       y: 120,
-      moduleId: selectedFiles[0]?.id ?? 'mod-u-1',
+      moduleId: selectedFiles[0]?.id ?? '',
       apiIds: apiEndpoints[0] ? [apiEndpoints[0].id] : [],
       uiElementIds: [],
       entryAction: `hydrate(${prdDocument.storageContracts.slice(0, 2).map((s) => s.key).join(', ') || 'appContext'})`,
@@ -1649,7 +1658,7 @@ export function synthesizeRcvDatasetFromAnalysis(result: FrontendAnalysisResult)
       group: 'offline',
       x: 520,
       y: 440,
-      moduleId: selectedFiles[0]?.id ?? 'mod-u-1',
+      moduleId: selectedFiles[0]?.id ?? '',
       apiIds: [],
       uiElementIds: [],
       entryAction: 'showFallbackToast()',
@@ -1984,7 +1993,12 @@ export function synthesizeRcvDatasetFromAnalysis(result: FrontendAnalysisResult)
       durationMs: 950 + frames.length * 310,
       assertionsPassed: Math.max(4, frames.length * 2),
       assertionsTotal: Math.max(4, frames.length * 2),
-      moduleIds: modFileIds.length > 0 ? modFileIds : [getDesignPrimaryModId(mod)],
+      moduleIds:
+        modFileIds.length > 0
+          ? modFileIds
+          : getDesignPrimaryModId(mod)
+            ? [getDesignPrimaryModId(mod)]
+            : [],
       apiIds: modApiIds,
       stateIds: ['st-u-init', stId],
       frames,

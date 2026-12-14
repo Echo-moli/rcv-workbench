@@ -6,6 +6,14 @@ dist
 dist-ssr
 *.local
 
+# Test & QA artifacts
+coverage
+coverage.stale*
+playwright-report
+test-results
+.stryker-tmp
+.mutation-systematic-tmp
+
 # Logs
 logs
 *.log

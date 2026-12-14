@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Download, FileText, Gem } from 'lucide-react';
 import type { FrontendAnalysisResult } from '../../utils/multiFrontendAnalyzer';
 
@@ -49,6 +49,13 @@ export const ComprehensiveAnalysisTabs: React.FC<ComprehensiveAnalysisTabsProps>
   const isLight = themeMode === 'light';
   const [selectedAmberPath, setSelectedAmberPath] = useState<string | null>(null);
   const [copiedColor, setCopiedColor] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   const amberFiles = result.files.filter((f) => f.fromSourceMap);
   const activeAmberFile = amberFiles.find((f) => f.path === selectedAmberPath) ?? amberFiles[0] ?? null;
@@ -57,7 +64,11 @@ export const ComprehensiveAnalysisTabs: React.FC<ComprehensiveAnalysisTabsProps>
   const handleCopyColor = (hex: string) => {
     void navigator.clipboard?.writeText(hex);
     setCopiedColor(hex);
-    setTimeout(() => setCopiedColor((prev) => (prev === hex ? null : prev)), 1400);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopiedColor((prev) => (prev === hex ? null : prev));
+    }, 1400);
   };
 
   if (activeTab === 'design-audit') {
