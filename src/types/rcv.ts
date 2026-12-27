@@ -193,10 +193,12 @@ export interface ArchitectureComparisonMetric {
   id: string;
   dimension: string;
   cloudbaseScore: number;
+  cloudRunScore?: number;
   selfHostedScore: number;
   cloudbaseDetail: string;
+  cloudRunDetail?: string;
   selfHostedDetail: string;
-  winner: 'cloudbase' | 'self_hosted' | 'tie';
+  winner: 'cloudbase' | 'cloudrun' | 'self_hosted' | 'tie';
 }
 
 export interface SeedDataItem {

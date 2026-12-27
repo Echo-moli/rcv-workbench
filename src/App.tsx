@@ -5,6 +5,7 @@ import { CrossLinkBar } from './components/Layout/CrossLinkBar';
 import { GuidedTourOverlay } from './components/Layout/GuidedTourOverlay';
 import { LiveCodeAnalyzerModal } from './components/Layout/LiveCodeAnalyzerModal';
 import { JsonImportModal } from './components/Layout/JsonImportModal';
+import { PlatformExportModal } from './components/Layout/PlatformExportModal';
 
 const OverviewStoryView = lazy(() => import('./views/OverviewStoryView'));
 const VisualParserView = lazy(() => import('./views/VisualParserView'));
@@ -22,7 +23,8 @@ const ViewFallback: React.FC = () => (
 );
 
 const WorkbenchShell: React.FC = () => {
-  const { activeTab, jsonImportOpen, setJsonImportOpen } = useWorkbench();
+  const { activeTab, jsonImportOpen, setJsonImportOpen, exportHubOpen, setExportHubOpen } =
+    useWorkbench();
 
   return (
     <div className="bg-telemetry-grid flex min-h-screen flex-col">
@@ -45,6 +47,7 @@ const WorkbenchShell: React.FC = () => {
       <GuidedTourOverlay />
       <LiveCodeAnalyzerModal />
       <JsonImportModal open={jsonImportOpen} onClose={() => setJsonImportOpen(false)} />
+      <PlatformExportModal open={exportHubOpen} onClose={() => setExportHubOpen(false)} />
     </div>
   );
 };

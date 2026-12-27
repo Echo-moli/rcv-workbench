@@ -102,6 +102,10 @@ export interface WorkbenchContextValue {
   jsonImportOpen: boolean;
   setJsonImportOpen: (open: boolean) => void;
 
+  /** Full platform engineering artifacts export hub modal state */
+  exportHubOpen: boolean;
+  setExportHubOpen: (open: boolean) => void;
+
   /** Step 0 Multi-Framework Visual Frontend Parser State */
   analysisResult: FrontendAnalysisResult | null;
   setAnalysisResult: (result: FrontendAnalysisResult | null) => void;
@@ -181,6 +185,7 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [systemResurrected, setSystemResurrected] = useState<boolean>(false);
   const [liveAnalyzerOpen, setLiveAnalyzerOpen] = useState<boolean>(false);
   const [jsonImportOpen, setJsonImportOpen] = useState<boolean>(false);
+  const [exportHubOpen, setExportHubOpen] = useState<boolean>(false);
   const [analysisResult, setAnalysisResult] = useState<FrontendAnalysisResult | null>(null);
   const [isCustomProject, setIsCustomProject] = useState<boolean>(false);
   const [hasSelectedProject, setHasSelectedProject] = useState<boolean>(false);
@@ -646,6 +651,8 @@ export const WorkbenchProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setLiveAnalyzerOpen,
     jsonImportOpen,
     setJsonImportOpen,
+    exportHubOpen,
+    setExportHubOpen,
     analysisResult,
     setAnalysisResult,
     runVisualAnalysis,

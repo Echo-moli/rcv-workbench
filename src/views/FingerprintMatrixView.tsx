@@ -4,13 +4,15 @@ import { Step2ModeBar } from '../components/Layout/Step2ModeBar';
 import { CirclePackingFingerprint } from '../components/FingerprintMatrix/CirclePackingFingerprint';
 import { ReconstructabilityMatrix } from '../components/FingerprintMatrix/ReconstructabilityMatrix';
 import { ThreeSourceDiffPanel } from '../components/FingerprintMatrix/ThreeSourceDiffPanel';
+import { ProvenanceSchemaLab } from '../components/FingerprintMatrix/ProvenanceSchemaLab';
 
-type SubTabId = 'bubbles' | 'priority' | 'diff';
+type SubTabId = 'bubbles' | 'priority' | 'diff' | 'provenance';
 
 const SUB_TABS: Array<{ id: SubTabId; label: string }> = [
   { id: 'bubbles', label: '代码气泡' },
   { id: 'priority', label: '复活优先级' },
   { id: 'diff', label: '三源核对' },
+  { id: 'provenance', label: '溯源与 Schema' },
 ];
 
 export const FingerprintMatrixView: React.FC = () => {
@@ -58,6 +60,7 @@ export const FingerprintMatrixView: React.FC = () => {
         {activeSubTab === 'bubbles' && <CirclePackingFingerprint />}
         {activeSubTab === 'priority' && <ReconstructabilityMatrix />}
         {activeSubTab === 'diff' && <ThreeSourceDiffPanel />}
+        {activeSubTab === 'provenance' && <ProvenanceSchemaLab />}
       </div>
     </section>
   );

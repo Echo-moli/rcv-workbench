@@ -1,6 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, Boxes, Layers, Sparkles, Target } from 'lucide-react';
+import { ArrowUpRight, Boxes, Layers, ShieldAlert, SlidersHorizontal, Sparkles, Target } from 'lucide-react';
 import { useWorkbench } from '../../store/WorkbenchContext';
+import {
+  HARD_SAFETY_GATE_100_AXIS,
+  enumerate125StateSpace,
+  evaluateMatrixItem,
+  evaluateReconstructability,
+} from '../../utils/reconstructabilityModel';
 import type { ReconstructabilityItem, ReconstructGrade } from '../../types/rcv';
 
 const GRADE_META: Record<
@@ -50,10 +56,20 @@ export const ReconstructabilityMatrix: React.FC = () => {
   const [gradeFilter, setGradeFilter] = useState<ReconstructGrade | 'ALL'>('ALL');
   const [hoveredItem, setHoveredItem] = useState<ReconstructabilityItem | null>(null);
   const [focusedItemId, setFocusedItemId] = useState<string | null>(null);
+  const [showWhatIf, setShowWhatIf] = useState<boolean>(false);
+  const [simE, setSimE] = useState<number>(3.2);
+  const [simV, setSimV] = useState<number>(4.8);
+  const [simC, setSimC] = useState<number>(1.8);
+
+  const stateSpace125 = useMemo(() => enumerate125StateSpace(), []);
+  const whatIfEval = useMemo(
+    () => evaluateReconstructability({ E: simE, V: simV, C: simC }),
+    [simE, simV, simC]
+  );
 
   useEffect(() => {
     const el = containerRef.current;
-    if (!el) return;
+    if (!el || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const w = Math.max(300, Math.floor(entry.contentRect.width));
@@ -84,8 +100,13 @@ export const ReconstructabilityMatrix: React.FC = () => {
     return dataset.reconstructabilityMatrix[0] ?? null;
   }, [hoveredItem, focusedItemId, selectedModuleId, dataset.reconstructabilityMatrix]);
 
-  // SVG plot geometry
-  const pad = { top: 22, right: 24, bottom: 38, left: 46 };
+  const activeEval = useMemo(
+    () => (activeItem ? evaluateMatrixItem(activeItem) : null),
+    [activeItem]
+  );
+
+  // SVG plot geometry (extra top headroom so quadrant labels never collide with V=95..98 bubbles)
+  const pad = { top: 32, right: 24, bottom: 38, left: 46 };
   const plotW = Math.max(120, size.width - pad.left - pad.right);
   const plotH = Math.max(120, size.height - pad.top - pad.bottom);
 
@@ -93,7 +114,7 @@ export const ReconstructabilityMatrix: React.FC = () => {
   const scaleY = (val: number) => pad.top + plotH - (Math.min(100, Math.max(0, val)) / 100) * plotH;
   const scaleR = (cost: number) => 9 + (Math.min(100, Math.max(0, cost)) / 100) * 16;
 
-  const qX = scaleX(60);
+  const qX = scaleX(HARD_SAFETY_GATE_100_AXIS); // E = 3.5 -> 62.5% Hard Safety Gate
   const qY = scaleY(60);
 
   return (
@@ -113,16 +134,109 @@ export const ReconstructabilityMatrix: React.FC = () => {
               : 'X 轴 = 证据充分度 · Y 轴 = 业务价值 · 气泡半径 = 重建成本 · 点击气泡联动模块'}
           </p>
         </div>
-        {gradeFilter !== 'ALL' && (
+        <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setGradeFilter('ALL')}
-            className="rounded-lg border border-slate-700 bg-slate-900/80 px-2 py-1 text-[11px] text-slate-300 hover:border-cyan-400/50 cursor-pointer"
+            onClick={() => setShowWhatIf((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer ${
+              showWhatIf
+                ? 'keep-white border-blue-600 bg-blue-600 text-white'
+                : 'border-slate-700 bg-slate-900/80 text-slate-300 hover:border-blue-400/50'
+            }`}
           >
-            显示全部等级
+            <SlidersHorizontal className="h-3 w-3" />
+            硬门控试算器 (E&lt;3.5 禁 A)
           </button>
-        )}
+          {gradeFilter !== 'ALL' && (
+            <button
+              type="button"
+              onClick={() => setGradeFilter('ALL')}
+              className="rounded-lg border border-slate-700 bg-slate-900/80 px-2 py-1 text-[11px] text-slate-300 hover:border-cyan-400/50 cursor-pointer"
+            >
+              显示全部等级
+            </button>
+          )}
+        </div>
       </div>
+
+      {/* Interactive Hard Safety Gate What-If Simulator */}
+      {showWhatIf && (
+        <div
+          className={`mt-3 rounded-xl border p-3.5 text-xs ${
+            isLight ? 'border-blue-200 bg-blue-50/50' : 'border-blue-500/30 bg-slate-950/60'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-slate-900 dark:text-slate-100">
+              三维可重构性公式试算：S = 0.40e + 0.35v + 0.25(1−c) · 125 离散态分布 A={stateSpace125.counts.A} ({stateSpace125.percentages.A}%) / B={stateSpace125.counts.B} ({stateSpace125.percentages.B}%) / C={stateSpace125.counts.C} ({stateSpace125.percentages.C}%)
+            </span>
+            <span
+              className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-bold ${GRADE_META[whatIfEval.grade].badgeCls}`}
+            >
+              S = {whatIfEval.S.toFixed(3)} → Grade {whatIfEval.grade}
+            </span>
+          </div>
+
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <label className="space-y-1">
+              <div className="flex justify-between font-mono text-[11px]">
+                <span>证据充分度 E (1–5)</span>
+                <strong className={simE < 3.5 ? 'text-rose-600' : 'text-emerald-600'}>{simE.toFixed(1)}</strong>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={5}
+                step={0.1}
+                value={simE}
+                onChange={(e) => setSimE(Number(e.target.value))}
+                className="w-full accent-blue-600"
+              />
+            </label>
+            <label className="space-y-1">
+              <div className="flex justify-between font-mono text-[11px]">
+                <span>业务价值 V (1–5)</span>
+                <strong className="text-blue-600">{simV.toFixed(1)}</strong>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={5}
+                step={0.1}
+                value={simV}
+                onChange={(e) => setSimV(Number(e.target.value))}
+                className="w-full accent-blue-600"
+              />
+            </label>
+            <label className="space-y-1">
+              <div className="flex justify-between font-mono text-[11px]">
+                <span>重建成本 C (1–5)</span>
+                <strong className="text-amber-600">{simC.toFixed(1)}</strong>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={5}
+                step={0.1}
+                value={simC}
+                onChange={(e) => setSimC(Number(e.target.value))}
+                className="w-full accent-amber-500"
+              />
+            </label>
+          </div>
+
+          <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px]">
+            {whatIfEval.safetyGateTriggered && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-rose-400/50 bg-rose-500/15 px-2 py-0.5 font-semibold text-rose-700 dark:text-rose-300">
+                <ShieldAlert className="h-3.5 w-3.5" />
+                证据安全硬门控触发！
+              </span>
+            )}
+            <span className="text-slate-600 dark:text-slate-300">{whatIfEval.decisionRule}</span>
+          </div>
+          <div className="mt-1 text-[11px] text-slate-500">工程动作：{whatIfEval.recommendedAction}</div>
+        </div>
+      )}
 
       {/* Clickable A/B/C Summary KPI Cards */}
       <div className="mt-3 grid grid-cols-3 gap-2">
@@ -203,15 +317,24 @@ export const ReconstructabilityMatrix: React.FC = () => {
             );
           })}
 
-          {/* Quadrant Divider Guides at (60, 60) */}
+          {/* Hard Safety Gate Blocked-A Zone (E < 3.5 -> X < 62.5) */}
+          <rect
+            x={pad.left}
+            y={pad.top}
+            width={Math.max(0, qX - pad.left)}
+            height={plotH}
+            fill={isLight ? 'rgba(244,63,94,0.045)' : 'rgba(244,63,94,0.07)'}
+          />
+
+          {/* Quadrant Divider Guides at E = 3.5 (62.5%) Hard Safety Gate & V = 60 */}
           <line
             x1={qX}
             y1={pad.top}
             x2={qX}
             y2={pad.top + plotH}
-            stroke={isLight ? 'rgba(217,119,6,0.55)' : 'rgba(245,158,11,0.35)'}
-            strokeWidth={1.2}
-            strokeDasharray="5 4"
+            stroke={isLight ? 'rgba(225,29,72,0.75)' : 'rgba(251,113,133,0.65)'}
+            strokeWidth={1.6}
+            strokeDasharray="6 3"
           />
           <line
             x1={pad.left}
@@ -222,29 +345,40 @@ export const ReconstructabilityMatrix: React.FC = () => {
             strokeWidth={1.2}
             strokeDasharray="5 4"
           />
-
-          {/* Quadrant Watermark Labels */}
           <text
-            x={pad.left + plotW - 6}
-            y={pad.top + 14}
+            x={qX + 4}
+            y={pad.top + plotH - 22}
+            textAnchor="start"
+            fill={isLight ? '#BE123C' : '#FDA4AF'}
+            fontSize={9}
+            fontWeight={600}
+            className="font-mono"
+          >
+            硬门控线 E=3.5 (左侧禁入 A 级)
+          </text>
+
+          {/* Quadrant Watermark Labels (placed cleanly in top margin above V=100) */}
+          <text
+            x={pad.left + plotW - 4}
+            y={pad.top - 10}
             textAnchor="end"
             fill={isLight ? '#047857' : '#10B981'}
             fontSize={9.5}
             fontWeight={isLight ? 600 : 400}
-            opacity={isLight ? 0.9 : 0.65}
+            opacity={isLight ? 0.9 : 0.75}
           >
             高证据 · 高价值 (A 优先全量复活)
           </text>
           <text
-            x={pad.left + 6}
-            y={pad.top + 14}
+            x={pad.left + 4}
+            y={pad.top - 10}
             textAnchor="start"
             fill={isLight ? '#B45309' : '#F59E0B'}
             fontSize={9.5}
             fontWeight={isLight ? 600 : 400}
-            opacity={isLight ? 0.9 : 0.6}
+            opacity={isLight ? 0.9 : 0.75}
           >
-            待补证据 · 高价值 (B 补设计)
+            待补证据 · 高价值 (B 补设计 / 硬门控拦截)
           </text>
           <text
             x={pad.left + 6}
@@ -399,15 +533,21 @@ export const ReconstructabilityMatrix: React.FC = () => {
 
           <div className="mt-2 flex flex-wrap items-center gap-4 font-mono text-[10px] text-slate-400">
             <span>
-              证据充分度: <strong className="text-emerald-300">{activeItem.evidenceScore}</strong>
+              证据充分度 E: <strong className="text-emerald-300">{activeEval?.E ?? '-'} / 5 ({activeItem.evidenceScore})</strong>
             </span>
             <span>
-              业务价值: <strong className="text-cyan-300">{activeItem.businessValue}</strong>
+              业务价值 V: <strong className="text-cyan-300">{activeEval?.V ?? '-'} / 5 ({activeItem.businessValue})</strong>
             </span>
             <span className="inline-flex items-center gap-1">
               <Layers className="h-3 w-3 text-amber-400" />
-              重建成本(半径): <strong className="text-amber-300">{activeItem.rebuildCost}</strong>
+              重建成本 C: <strong className="text-amber-300">{activeEval?.C ?? '-'} / 5 ({activeItem.rebuildCost})</strong>
             </span>
+            {activeEval && (
+              <span>
+                综合指数 S: <strong className="text-blue-400">{activeEval.S.toFixed(3)}</strong>
+                {activeEval.safetyGateTriggered ? ' · ⚠ 硬门控拦截' : ''}
+              </span>
+            )}
           </div>
         </div>
       )}

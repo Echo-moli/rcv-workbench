@@ -10,7 +10,10 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "quality:gate": "node scripts/quality-gate.mjs"
+    "quality:gate": "node scripts/quality-gate.mjs",
+    "analyze": "node tools/rcv-cli.mjs analyze",
+    "seal": "node tools/rcv-cli.mjs seal",
+    "scaffold:monorepo": "node tools/rcv-cli.mjs scaffold-monorepo"
   },
   "dependencies": {
     "d3": "^7.9.0",
@@ -20,6 +23,8 @@
     "three": "^0.176.0"
   },
   "devDependencies": {
+    "@babel/parser": "^8.1.9",
+    "@babel/traverse": "^8.1.8",
     "@tailwindcss/vite": "^4.1.7",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
@@ -30,6 +35,7 @@
     "@types/three": "^0.176.0",
     "@vitejs/plugin-react": "^4.5.0",
     "@vitest/coverage-v8": "^5.1.2",
+    "htmlparser2": "^12.0.0",
     "jsdom": "^31.3.0",
     "tailwindcss": "^4.1.7",
     "typescript": "~5.8.3",

@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, ChevronDown, ChevronUp, Play, RotateCcw } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { CheckCircle2, ChevronDown, ChevronUp, Download, Play, RotateCcw, Server } from 'lucide-react';
 import { useWorkbench } from '../../store/WorkbenchContext';
+import { generateDrIacPack } from '../../utils/platformArtifacts';
 
 const PHASE_LABELS = ['1. 故障告警', '2. 离线兜底', '3. 暂存本地', '4. 自动重建', '5. 校验上线'];
 
@@ -47,6 +48,19 @@ export const DrDrillSimulator: React.FC = () => {
   const [activeStepIdx, setActiveStepIdx] = useState<number>(-1);
   const [selectedStepIdx, setSelectedStepIdx] = useState<number>(0);
   const [showLog, setShowLog] = useState<boolean>(false);
+  const [showIacPack, setShowIacPack] = useState<boolean>(false);
+  const [iacTab, setIacTab] = useState<'compose' | 'restore' | 'backup' | 'watchdog' | 'runbook'>('compose');
+  const drIacPack = useMemo(() => generateDrIacPack(dataset), [dataset]);
+
+  const downloadIacFile = (filename: string, content: string) => {
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
   const [logs, setLogs] = useState<LogLine[]>([
     { time: '00:00.0', message: '灾备环境已就绪，点击「开始模拟演练」触发删服自愈测试。' },
   ]);
@@ -297,8 +311,8 @@ export const DrDrillSimulator: React.FC = () => {
         </div>
       )}
 
-      {/* Collapsed Terminal Log Disclosure */}
-      <div className="mt-5">
+      {/* Collapsed Terminal Log + 3-2-1 IaC DR Pack Disclosure */}
+      <div className="mt-5 flex flex-wrap items-center gap-5">
         <button
           type="button"
           onClick={() => setShowLog((v) => !v)}
@@ -308,19 +322,95 @@ export const DrDrillSimulator: React.FC = () => {
           {showLog ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
         </button>
 
-        {showLog && (
-          <div className="keep-dark mt-3 rounded-xl bg-slate-950 p-4 font-mono text-xs text-slate-300">
-            <div className="max-h-36 space-y-1.5 overflow-y-auto">
-              {logs.map((line, i) => (
-                <div key={i} className="flex gap-3">
-                  <span className="shrink-0 text-slate-500">{line.time}</span>
-                  <span>{line.message}</span>
-                </div>
+        <button
+          type="button"
+          onClick={() => setShowIacPack((v) => !v)}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 hover:underline"
+        >
+          <Server className="h-3.5 w-3.5" />
+          <span>{showIacPack ? '收起 3-2-1 容灾脚本与一键复现包' : '展开 3-2-1 容灾脚本与一键复现包 (IaC)'}</span>
+          {showIacPack ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+        </button>
+      </div>
+
+      {showLog && (
+        <div className="keep-dark mt-3 rounded-xl bg-slate-950 p-4 font-mono text-xs text-slate-300">
+          <div className="max-h-36 space-y-1.5 overflow-y-auto">
+            {logs.map((line, i) => (
+              <div key={i} className="flex gap-3">
+                <span className="shrink-0 text-slate-500">{line.time}</span>
+                <span>{line.message}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {showIacPack && (
+        <div
+          className={`mt-4 rounded-xl border p-4 ${
+            isLight ? 'border-slate-200 bg-slate-50/70' : 'border-slate-800 bg-slate-950/60'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
+            <div className="flex flex-wrap items-center gap-1">
+              {(
+                [
+                  { id: 'compose', label: 'docker-compose.yml', file: 'docker-compose.yml', content: drIacPack.dockerComposeYml },
+                  { id: 'restore', label: 'dr-restore.sh', file: 'dr-restore.sh', content: drIacPack.drRestoreSh },
+                  { id: 'backup', label: 'daily-pg-backup.yml', file: 'daily-pg-backup.yml', content: drIacPack.dailyBackupWorkflowYml },
+                  { id: 'watchdog', label: 'expiry-watchdog.mjs', file: 'expiry-watchdog.mjs', content: drIacPack.expiryWatchdogMjs },
+                  { id: 'runbook', label: 'DR-RUNBOOK.md', file: 'DR-RUNBOOK.md', content: drIacPack.drRunbookMd },
+                ] as const
+              ).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setIacTab(t.id)}
+                  className={`rounded-md px-2.5 py-1 font-mono text-[11px] font-medium transition ${
+                    iacTab === t.id
+                      ? isLight
+                        ? 'keep-white bg-slate-900 text-white'
+                        : 'keep-white bg-slate-700 text-white'
+                      : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {t.label}
+                </button>
               ))}
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                const map = {
+                  compose: ['docker-compose.yml', drIacPack.dockerComposeYml],
+                  restore: ['dr-restore.sh', drIacPack.drRestoreSh],
+                  backup: ['daily-pg-backup.yml', drIacPack.dailyBackupWorkflowYml],
+                  watchdog: ['expiry-watchdog.mjs', drIacPack.expiryWatchdogMjs],
+                  runbook: ['DR-RUNBOOK.md', drIacPack.drRunbookMd],
+                } as const;
+                const [fn, body] = map[iacTab];
+                downloadIacFile(fn, body);
+              }}
+              className="keep-white inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1 text-xs font-semibold text-white hover:bg-blue-700"
+            >
+              <Download className="h-3.5 w-3.5" />
+              下载当前脚本
+            </button>
           </div>
-        )}
-      </div>
+          <pre className="keep-dark max-h-56 overflow-auto rounded-lg bg-slate-950 p-3.5 font-mono text-[11px] leading-relaxed text-slate-200">
+            {iacTab === 'compose'
+              ? drIacPack.dockerComposeYml
+              : iacTab === 'restore'
+                ? drIacPack.drRestoreSh
+                : iacTab === 'backup'
+                  ? drIacPack.dailyBackupWorkflowYml
+                  : iacTab === 'watchdog'
+                    ? drIacPack.expiryWatchdogMjs
+                    : drIacPack.drRunbookMd}
+          </pre>
+        </div>
+      )}
     </div>
   );
 };

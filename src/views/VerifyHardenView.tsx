@@ -4,13 +4,15 @@ import { useWorkbench } from '../store/WorkbenchContext';
 import { DrDrillSimulator } from '../components/VerifyHarden/DrDrillSimulator';
 import { TimeTravelE2eReplay } from '../components/VerifyHarden/TimeTravelE2eReplay';
 import { ExperimentChartsPanel } from '../components/VerifyHarden/ExperimentChartsPanel';
+import { EmpiricalStatsLab } from '../components/VerifyHarden/EmpiricalStatsLab';
 
-type VerifySubTab = 'dr' | 'e2e' | 'experiments';
+type VerifySubTab = 'dr' | 'e2e' | 'experiments' | 'stats_lab';
 
 const TABS: { id: VerifySubTab; label: string }[] = [
   { id: 'dr', label: '模拟删服演练' },
   { id: 'e2e', label: '自动测试回放' },
   { id: 'experiments', label: '效率对比图表' },
+  { id: 'stats_lab', label: '实证统计实验室' },
 ];
 
 export const VerifyHardenView: React.FC = () => {
@@ -101,6 +103,7 @@ export const VerifyHardenView: React.FC = () => {
       {subTab === 'dr' && <DrDrillSimulator />}
       {subTab === 'e2e' && <TimeTravelE2eReplay />}
       {subTab === 'experiments' && <ExperimentChartsPanel />}
+      {subTab === 'stats_lab' && <EmpiricalStatsLab />}
     </section>
   );
 };

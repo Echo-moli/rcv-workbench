@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, Pause, Play, RotateCcw, SkipBack, SkipForward } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, ChevronUp, Download, Pause, Play, RotateCcw, SkipBack, SkipForward, Terminal } from 'lucide-react';
 import { useWorkbench } from '../../store/WorkbenchContext';
+import { computeMultiDimCoverage, generateAutomator2026Kit } from '../../utils/platformArtifacts';
 import type { E2ePath } from '../../types/rcv';
 
 export const TimeTravelE2eReplay: React.FC = () => {
@@ -19,6 +20,20 @@ export const TimeTravelE2eReplay: React.FC = () => {
   const [selectedPathId, setSelectedPathId] = useState<string>(dataset.e2ePaths[0]?.id ?? '');
   const [frameIndex, setFrameIndex] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [showCompatKit, setShowCompatKit] = useState<boolean>(false);
+
+  const multiDimCov = useMemo(() => computeMultiDimCoverage(dataset), [dataset]);
+  const automatorKit = useMemo(() => generateAutomator2026Kit(dataset), [dataset]);
+
+  const downloadText = (filename: string, content: string) => {
+    const blob = new Blob([content], { type: 'text/javascript;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   useEffect(() => {
     setSelectedPathId(dataset.e2ePaths[0]?.id ?? '');
@@ -136,7 +151,35 @@ export const TimeTravelE2eReplay: React.FC = () => {
       <div className="flex flex-col justify-between overflow-y-auto p-6">
         {activePath && currentFrame ? (
           <>
-            <div className="space-y-5">
+            <div className="space-y-4">
+              {/* Multi-Dimensional Verification Coverage Strip */}
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <div className={`rounded-lg border px-3 py-2 ${isLight ? 'border-slate-200 bg-slate-50/70' : 'border-slate-800 bg-slate-950/60'}`}>
+                  <div className="text-[10px] text-slate-500">A/B 操作覆盖率</div>
+                  <div className="font-mono text-sm font-bold text-blue-600">
+                    {multiDimCov.operationCoveragePct}% ({multiDimCov.verifiedOperationCount}/{multiDimCov.abTargetApiCount})
+                  </div>
+                </div>
+                <div className={`rounded-lg border px-3 py-2 ${isLight ? 'border-slate-200 bg-slate-50/70' : 'border-slate-800 bg-slate-950/60'}`}>
+                  <div className="text-[10px] text-slate-500">Schema/状态码覆盖</div>
+                  <div className="font-mono text-sm font-bold text-emerald-600">
+                    {multiDimCov.statusSchemaCoveragePct}%
+                  </div>
+                </div>
+                <div className={`rounded-lg border px-3 py-2 ${isLight ? 'border-slate-200 bg-slate-50/70' : 'border-slate-800 bg-slate-950/60'}`}>
+                  <div className="text-[10px] text-slate-500">页面可用率</div>
+                  <div className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
+                    {multiDimCov.pageAvailabilityPct}% ({multiDimCov.pageCount} 页)
+                  </div>
+                </div>
+                <div className={`rounded-lg border px-3 py-2 ${isLight ? 'border-slate-200 bg-slate-50/70' : 'border-slate-800 bg-slate-950/60'}`}>
+                  <div className="text-[10px] text-slate-500">C 级优雅降级桩</div>
+                  <div className="font-mono text-sm font-bold text-amber-600">
+                    {multiDimCov.gradeCGracefulCount} 项零阻断
+                  </div>
+                </div>
+              </div>
+
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="text-xs text-slate-400">
@@ -151,15 +194,54 @@ export const TimeTravelE2eReplay: React.FC = () => {
                   </h3>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleIlluminateInCity}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline"
-                >
-                  在 3D 城市中点亮此路线
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowCompatKit((v) => !v)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-slate-200"
+                  >
+                    <Terminal className="h-3.5 w-3.5" />
+                    {automatorKit.title}
+                    {showCompatKit ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleIlluminateInCity}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline"
+                  >
+                    在 3D 城市中点亮此路线
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
+
+              {showCompatKit && (
+                <div className={`rounded-xl border p-3.5 text-xs ${isLight ? 'border-blue-200 bg-blue-50/40' : 'border-blue-500/30 bg-slate-950/60'}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                      {automatorKit.subtitle}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => downloadText(automatorKit.launcherFilename, automatorKit.compatLauncherMjs)}
+                        className="keep-white inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700"
+                      >
+                        <Download className="h-3 w-3" /> {automatorKit.launcherFilename}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => downloadText(automatorKit.specFilename, automatorKit.keyPathsSpecMjs)}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium ${
+                          isLight ? 'border-slate-200 bg-white text-slate-700' : 'border-slate-700 bg-slate-800 text-slate-200'
+                        }`}
+                      >
+                        <Download className="h-3 w-3" /> {automatorKit.specFilename}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div
                 className={`rounded-xl border p-4 ${
